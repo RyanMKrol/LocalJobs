@@ -154,8 +154,8 @@ has 1.
   (`data/out/reports/`), targeted `plexRefreshSection` per changed dir (falling back to
   full-section past 30 dirs, WARN-only), `run-end`, and a thrown error if any item failed.
 - **confirm**: post-verification (`stages/confirm.ts`) that Plex re-associated each moved file. It
-  never touches a file; its only writes are re-selecting artwork in Plex (see "Artwork
-  continuity"). One live fetch per applied-not-yet-confirmed item: the new path at the same
+  never touches a file; its only writes are re-selecting artwork in Plex and locking a poster it
+  put back (see "Artwork continuity"). One live fetch per applied-not-yet-confirmed item: the new path at the same
   ratingKey is a success (once-ever, watch state intact). The old path still showing is `skipped`
   (retryable) until `PLEX_RENAME_CONFIRM_GRACE_DAYS` (14) past `appliedAt`, then a loud failure.
   A ratingKey that no longer resolves, or now reports some other file, is checked against THIS
@@ -351,6 +351,11 @@ Two traps worth remembering, both of which produced silent no-ops before they we
 A candidate's URL embeds the owning ratingKey, which is exactly what changes when an entry
 is recreated, so `artworkIdentity()` matches on the stable part instead. Best-effort
 throughout: artwork is cosmetic, confirmation is not, so a failure here never fails a run.
+
+**A poster that is put back is then locked (2026-12-15).** Selecting a poster does not lock it, so a
+restored one could be replaced again by the next metadata refresh. `lockPosterByKey`
+(`src/core/plex-posters.ts`) locks a film, show or season and skips an episode. A lock that fails is
+a warning, like every other artwork step.
 
 **Continuity must reach PAST the item being moved (2026-08-19).** For TV the moved item is
 an EPISODE, and episodes carry no uploaded artwork at all (verified against Plex's own

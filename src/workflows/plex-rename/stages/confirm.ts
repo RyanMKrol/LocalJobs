@@ -1,3 +1,4 @@
+import { lockPosterByKey } from '../../../core/plex-posters.js';
 import type { JobContext } from '../../../core/types.js';
 import { isWorkItemDone, markWorkItem } from '../../../db/store.js';
 import { plexRenameConfig } from '../config.js';
@@ -20,6 +21,8 @@ export interface ConfirmOverrides {
   /** Artwork continuity seams (live Plex by default; injected in tests). */
   fetchArtwork?: (ratingKey: string, kind: ArtworkKind) => Promise<{ key: string; ratingKey: string; selected: boolean }[]>;
   setArtwork?: (itemRatingKey: string, kind: ArtworkKind, photoRatingKey: string) => Promise<void>;
+  /** Lock the poster of an item. False when the item is of a kind that has none to lock. */
+  lockPoster?: (itemRatingKey: string) => Promise<boolean>;
 }
 
 function parseKey(itemKey: string): { ratingKey: string; partId: number } {
@@ -102,6 +105,7 @@ export async function runConfirm(ctx: JobContext, opts: ConfirmOverrides = {}): 
   const now = opts.now ?? (() => new Date());
   const getArtwork = opts.fetchArtwork ?? ((rk: string, kind: ArtworkKind) => fetchArtworkCandidates(rk, kind));
   const setArtwork = opts.setArtwork ?? selectArtwork;
+  const lockPoster = opts.lockPoster ?? lockPosterByKey;
 
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   ctx.log(`plex-rename-confirm starting — live re-association check (grace window ${graceDays} day(s)).`);
@@ -135,6 +139,9 @@ export async function runConfirm(ctx: JobContext, opts: ConfirmOverrides = {}): 
    * RECREATED entry to the agent's default, silently discarding a poster they had
    * chosen — the 2026-08 sweep cost ~103 films their custom posters that way.
    * Best-effort and never fatal: artwork is cosmetic, confirmation is not.
+   *
+   * A poster that is put back is then LOCKED. Selecting one does not lock it, so
+   * without this the next metadata refresh was free to replace it again.
    */
   const restoreOne = async (rk: string, kind: ArtworkKind, wanted: string | undefined, label: string): Promise<void> => {
     try {
@@ -148,6 +155,12 @@ export async function runConfirm(ctx: JobContext, opts: ConfirmOverrides = {}): 
       await setArtwork(rk, kind, target.ratingKey);
       artworkRestored++;
       ctx.log(`      ↺ restored ${kind} on ${label} — Plex had reverted it to the agent default`);
+      if (kind !== 'poster') return;
+      try {
+        if (await lockPoster(rk)) ctx.log(`      locked the poster of ${label}, so a refresh cannot replace it`);
+      } catch (err) {
+        ctx.log(`      (restored, but could not lock the poster of ${label}: ${err instanceof Error ? err.message : err})`, 'warn');
+      }
     } catch (err) {
       ctx.log(`      (could not restore ${kind} on ${label}: ${err instanceof Error ? err.message : err})`, 'warn');
     }

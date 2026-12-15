@@ -238,6 +238,7 @@ const AGENT_ID2 = 'metadata://posters/agent_default';
 const AGENT_POSTER = '/library/metadata/newRk/file?url=metadata%3A%2F%2Fposters%2Fagent_default';
 
 test('confirm: restores the exact artwork the owner had, on whichever entry now owns the file', async () => {
+  const locked: string[] = [];
   const row = applyRow({ artwork: { poster: 'upload:abc123' } });
   const set: { ratingKey: string; kind: string; key: string }[] = [];
   await runConfirm(fakeCtx(), {
@@ -254,8 +255,14 @@ test('confirm: restores the exact artwork the owner had, on whichever entry now 
     setArtwork: async (ratingKey, kind, key) => {
       set.push({ ratingKey, kind, key });
     },
+    lockPoster: async (ratingKey) => {
+      assert.equal(set.length, 1, 'locked only once the right poster is selected');
+      locked.push(ratingKey);
+      return true;
+    },
     now: () => NOW,
   });
+  assert.deepEqual(locked, ['newRk'], 'a poster that is put back is locked, so a refresh cannot replace it');
   assert.equal(confirmOf(row.itemKey).status, 'success');
   // Selected by the PHOTO's ratingKey — passing the `key` URL returns 200 and does nothing.
   assert.deepEqual(set, [{ ratingKey: 'newRk', kind: 'poster', key: UP_ID2 }]);
@@ -286,6 +293,32 @@ test('confirm: leaves artwork alone when it is already what was recorded, and ne
     now: () => NOW,
   });
   assert.equal(confirmOf(broken.itemKey).status, 'success', 'artwork is cosmetic; confirmation is not');
+});
+
+test('confirm: only a restored POSTER is locked, and a lock that fails never fails the confirm', async () => {
+  const row = applyRow({ artwork: { poster: 'upload:abc123', art: 'upload:abc123' } });
+  const set: string[] = [];
+  let asked = 0;
+  await runConfirm(fakeCtx(), {
+    readApplyRows: () => [{ itemKey: row.itemKey, detail: row.detail }],
+    readDiscoverRows: () => [discoverRow('newRk', TO, 1)],
+    fetchItemDetail: async () => undefined,
+    fetchArtwork: async () => [
+      { key: AGENT_POSTER, ratingKey: AGENT_ID2, selected: true },
+      { key: NEW_UPLOAD, ratingKey: UP_ID2, selected: false },
+    ],
+    setArtwork: async (_rk, kind) => {
+      set.push(kind);
+    },
+    lockPoster: async () => {
+      asked++;
+      throw new Error('Plex HTTP 500');
+    },
+    now: () => NOW,
+  });
+  assert.deepEqual(set, ['poster', 'art'], 'the background is still restored after the lock failed');
+  assert.equal(asked, 1, 'the background is not locked');
+  assert.equal(confirmOf(row.itemKey).status, 'success');
 });
 
 // ── Season/show artwork continuity (2026-08-19) ───────────────────────────────
