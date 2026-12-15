@@ -6,25 +6,27 @@ import { runAlert } from './alert.js';
 export default defineStage({
   name: 'plex-posters-alert',
   description:
-    'Last stage of the Plex poster backup: tells the owner what they need to know about it. It ' +
-    'sends one high-priority push when a large share of posters changed since the previous snapshot ' +
-    '(by default at least 20% and at least 25 posters; PLEX_POSTER_ALERT_PCT and ' +
-    'PLEX_POSTER_ALERT_MIN change that), because that usually means a metadata refresh has replaced ' +
-    'chosen posters and the previous snapshot is the way back. A ledger row keyed by the snapshot\'s ' +
-    'timestamp records that the push went out, so a retry cannot send it twice. On a normal week it ' +
-    'sends nothing. If any posters could not be downloaded this run, it fails after recording its ' +
-    'result, naming them, so the run ends as a warning even though the snapshot itself was written.',
+    'Last stage of the Plex poster backup: tells the owner which posters changed. It sends one push ' +
+    'whenever any poster in a looked-after library is different from the previous snapshot ' +
+    '(PLEX_POSTER_ALERT_MIN raises the number that takes; PLEX_POSTER_IGNORE_LIBRARIES names the ' +
+    'libraries to leave out). The push groups the titles by why their poster changed: Plex matched ' +
+    'the title again, the poster was not locked, an online poster took over, or the owner uploaded a ' +
+    'new one. It is high priority unless every change is an upload, and it names the snapshot that ' +
+    'still has the old posters. A ledger row keyed by the snapshot\'s timestamp records that the push ' +
+    'went out, so a retry cannot send it twice. When nothing changed it sends nothing. If any posters ' +
+    'could not be downloaded this run, it fails after recording its result, naming them, so the run ' +
+    'ends as a warning even though the snapshot itself was written.',
   timeoutMs: 60_000,
   maxRetries: 1,
   inputs: { report: { artifact: backupReport } },
   outputs: { digest: { artifact: alertDigest } },
   describeItem: (d) => ({
     title: String(d.name ?? ''),
-    fields: typeof d.changedPct === 'number' ? [{ label: 'Changed', value: `${d.changedPct}%` }] : [],
+    fields: typeof d.changed === 'number' ? [{ label: 'Changed', value: String(d.changed) }, { label: 'Not an upload', value: String(d.unexpected ?? '') }] : [],
   }),
   async run(ctx) {
     const report = ctx.input('report').read();
-    const digest = await runAlert(ctx, report, { thresholdPct: plexPostersConfig.alertPct(), minChanged: plexPostersConfig.alertMinChanged() });
+    const digest = await runAlert(ctx, report, { minChanged: plexPostersConfig.alertMinChanged() });
     ctx.output('digest').write(digest);
     if (report.failures.length > 0) {
       const names = report.failures.slice(0, 10).map((f) => f.label).join(', ');

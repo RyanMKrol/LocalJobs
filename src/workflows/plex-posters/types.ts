@@ -17,6 +17,8 @@ export interface PosterItem {
   year: string | null;
   /** `/library/metadata/<id>/thumb/<version>`. Null when the item has no poster. */
   thumb: string | null;
+  /** Whether the poster is locked. Null or absent when it could not be read, and in snapshots written before 2026-12. */
+  locked?: boolean | null;
   /** Season number (seasons only). */
   index?: number | null;
   /** The show a season belongs to (seasons only). */
@@ -78,8 +80,22 @@ export interface SnapshotManifest {
   items: PosterItemWithImage[];
 }
 
+/**
+ * Why a poster changed, as far as Plex lets us tell:
+ *   uploaded  the poster now showing is an upload, so the owner put it there
+ *   rematched Plex tied the title to another catalogue entry (its guid changed) and dropped the poster
+ *   unlocked  an online poster is showing and the title is not locked: a refresh replaced it
+ *   online    an online poster is showing although the title is locked
+ *   removed   the title has no poster any more
+ *   unknown   Plex could not be asked
+ */
+export type ChangeReason = 'uploaded' | 'rematched' | 'unlocked' | 'online' | 'removed' | 'unknown';
+
 export interface PosterChange {
   label: string;
+  /** The library the title is in. */
+  library: string;
+  reason: ChangeReason;
   type: PosterItemType;
   ratingKey: string;
   /** SHA-1 of the poster in the previous snapshot, null if it had none. */
@@ -88,6 +104,11 @@ export interface PosterChange {
   to: string | null;
   /** Archive path of the poster now, for a preview. */
   file: string | null;
+  /** Archive path of the poster it had before: the one to restore. */
+  previousFile: string | null;
+  /** Plex's id for the title before and now, when it is not the same one. */
+  guidChange: { from: string | null; to: string | null } | null;
+  locked: boolean | null;
 }
 
 /** What the record stage writes: what this week's snapshot is and how it differs from the last one. */
@@ -107,8 +128,12 @@ export interface BackupReport {
   removed: number;
   /** changed / compared, as a percentage. 0 for the first snapshot. */
   changedPct: number;
-  /** Up to CHANGE_LIST_CAP entries each; the counts above are the full numbers. */
+  /** How many of the changed posters are in a library the owner looks after. This is what the alert goes by. */
+  watchedChanged: number;
+  /** Up to CHANGE_LIST_CAP entries, looked-after libraries first; the counts above are the full numbers. */
   changes: PosterChange[];
+  /** Titles in looked-after libraries whose poster is not locked, so a refresh could replace it. */
+  unlocked: { count: number; sample: string[] };
   addedSample: string[];
   removedSample: string[];
   /** Posters that could not be downloaded this run (recorded with no image). */

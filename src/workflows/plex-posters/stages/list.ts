@@ -1,5 +1,6 @@
 import { callService } from '../../../core/services.js';
 import { plexGet } from '../../../core/plex-client.js';
+import { readPosterLocks } from '../../../core/plex-posters.js';
 import type { JobContext } from '../../../engine/index.js';
 import type { PosterItem, PosterItemType, PosterList } from '../types.js';
 
@@ -52,6 +53,10 @@ function toItem(entry: PlexEntry, section: PlexSection, type: PosterItemType): P
  * are discovered from Plex, not taken from PLEX_MOVIE_SECTION / PLEX_TV_SECTION:
  * a backup should cover a library added later without anyone remembering to
  * configure it.
+ *
+ * It then reads which posters are LOCKED, which takes a request for every 30 titles.
+ * A lock that could not be read is recorded as unknown (null) and never stops the
+ * backup: the posters matter more than the locks.
  */
 export async function runList(ctx: JobContext, opts: { get?: PlexGetter; now?: Date } = {}): Promise<PosterList> {
   const get = opts.get ?? livePlexGet;
@@ -76,13 +81,23 @@ export async function runList(ctx: JobContext, opts: { get?: PlexGetter; now?: D
       for (const entry of entries) items.push(toItem(entry, section, kind));
       step++;
       ctx.log(`  ${section.title}: ${entries.length} ${kind}${entries.length === 1 ? '' : 's'}`);
-      ctx.progress((step / steps) * 100, `${step}/${steps} listings read`);
+      ctx.progress((step / steps) * 20, `${step}/${steps} listings read`);
     }
   }
 
   // A populated library never lists nothing. An empty read is a Plex hiccup, and
   // recording it would make next week's diff say every poster was removed.
   if (items.length === 0) throw new Error('Plex listed no films, shows or seasons at all. Refusing to record an empty list.');
+
+  ctx.log(`Reading which of the ${items.length} posters are locked`);
+  let unread = 0;
+  const locks = await readPosterLocks(items.map((i) => i.ratingKey), {
+    get,
+    onError: (e, keys) => { unread += keys.length; ctx.log(`  could not read the locks of ${keys.length} title(s): ${e.message}`, 'warn'); },
+    onProgress: (done) => ctx.progress(20 + (done / items.length) * 80, `${done}/${items.length} locks read`),
+  });
+  for (const item of items) item.locked = locks.get(item.ratingKey) ?? null;
+  ctx.log(`${items.filter((i) => i.locked).length} locked, ${items.filter((i) => i.locked === false).length} not locked, ${items.filter((i) => i.locked === null).length} unknown${unread ? ' (Plex did not answer for some)' : ''}`);
 
   const noPoster = items.filter((i) => !i.thumb).length;
   ctx.log(`plex-posters-list complete: ${items.length} title(s), ${noPoster} of them with no poster`);

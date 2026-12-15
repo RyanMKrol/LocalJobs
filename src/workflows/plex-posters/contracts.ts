@@ -65,23 +65,25 @@ export const backupReport = jsonArtifact<BackupReport>({
     { label: 'Has counts', ok: typeof v?.counts?.items === 'number', actual: `${v?.counts?.items ?? '?'} title(s)` },
   ]),
   summary: (v) => v.previousSnapshot
-    ? `${v.counts.items} posters backed up; ${v.changed} changed, ${v.added} new, ${v.removed} gone since the last snapshot`
+    ? `${v.counts.items} posters backed up; ${v.changed} changed, ${v.added} new, ${v.removed} gone since the last snapshot; ${v.unlocked.count} not locked`
     : `${v.counts.items} posters backed up (the first snapshot)`,
   count: (v) => v.changed,
-  items: (v) => v.changes.map((c) => ({ id: `${c.type}:${c.ratingKey}`, title: c.label, fields: [{ label: 'Kind', value: c.type }, { label: 'Was', value: c.from ? c.from.slice(0, 10) : 'no poster' }, { label: 'Now', value: c.to ? c.to.slice(0, 10) : 'no poster' }] })),
+  items: (v) => v.changes.map((c) => ({ id: `${c.type}:${c.ratingKey}`, title: c.label, fields: [{ label: 'Kind', value: c.type }, { label: 'Library', value: c.library }, { label: 'Why', value: c.reason }, { label: 'Was', value: c.from ? c.from.slice(0, 10) : 'no poster' }, { label: 'Now', value: c.to ? c.to.slice(0, 10) : 'no poster' }] })),
 });
 
 export interface AlertDigest {
   alerted: boolean;
+  /** Posters that changed in looked-after libraries. */
   changed: number;
-  changedPct: number;
+  /** How many of those are not an upload, so probably not the owner's doing. */
+  unexpected: number;
   reason: string;
 }
 
 /** Whether a push was sent, and why or why not. */
 export const alertDigest = inlineArtifact<AlertDigest>({
   key: 'plex-poster-alert',
-  description: 'Whether this backup raised an alert: sent only when a large share of posters changed since the previous snapshot.',
+  description: 'Whether this backup raised an alert: sent whenever any poster in a looked-after library changed since the previous snapshot.',
   check: (v) => fromChecks([{ label: 'Says whether it alerted', ok: typeof v?.alerted === 'boolean', actual: String(v?.alerted) }]),
   summary: (v) => (v.alerted ? `alert sent: ${v.reason}` : `no alert: ${v.reason}`),
 });

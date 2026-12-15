@@ -27,8 +27,8 @@ const workflow: WorkflowDefinition = {
     'lists every title in every film and TV library, downloads only the posters that are new since ' +
     'the last run into an archive folder (on a NAS share), and writes a dated snapshot recording ' +
     'which title had which image. Images are stored once each, named by their contents, so the ' +
-    'archive grows only when posters actually change. It sends one alert if a large share of ' +
-    'posters changed in a week, which usually means a metadata refresh replaced chosen artwork. ' +
+    'archive grows only when posters actually change. It sends one alert if any poster ' +
+    'changed, saying whether the owner uploaded it or Plex replaced it. ' +
     'Putting posters back is a separate script run by hand.',
   idempotencyNote:
     'Every run looks at every title again; nothing is skipped by a ledger. What makes a run cheap is ' +

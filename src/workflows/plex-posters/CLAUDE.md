@@ -1,7 +1,8 @@
 # CLAUDE.md: src/workflows/plex-posters/
 
 The workflow is `plex-poster-backup`. Once a week (Sundays 04:00, `0 4 * * 0`) it backs up the
-poster every film, show and season in Plex currently shows.
+poster every film, show and season in Plex currently shows, and sends an alert if any of them
+changed since the last one. The workflow that LOCKS posters is separate: `../plex-poster-lock/`.
 
 Posters chosen or uploaded by hand are the part of a Plex library that a metadata refresh, a
 re-match or a rebuilt database can silently replace. This keeps every one of them, with a dated
@@ -65,7 +66,10 @@ page's Output section shows. Every output is rewritten on every run. The archive
 artifact: the stages write to it as a side effect, and the report says what was added.
 
 1. **`plex-posters-list`** asks Plex for its libraries and lists every film, show and season in
-   every film and TV library (one request per library per kind). It reads live, never from the
+   every film and TV library (one request per library per kind), then reads which posters are
+   locked (`readPosterLocks` in `src/core/plex-posters.ts`: a library listing leaves locks out, so
+   this asks for the titles themselves, 30 at a time, about 50 seconds for 4,500). A lock it could
+   not read is `null`, never `false`, and does not stop the backup. It reads live, never from the
    plex service's response cache. The libraries are discovered, not taken from
    `PLEX_MOVIE_SECTION` / `PLEX_TV_SECTION`, so a library added later is covered. It fails,
    writing nothing, if Plex lists no titles at all.
@@ -85,11 +89,39 @@ artifact: the stages write to it as a side effect, and the report says what was 
    The library is part of that identity (`identityKey` in `lib.ts`): the same show can sit in
    two libraries with a different poster in each, and the owner has 73 such titles. Before
    the library was in the key, the first real run compared the two copies with each other
-   and reported 67 untouched posters as changed.
-4. **`plex-posters-alert`** sends one high-priority push when a large share of posters changed
-   since the previous snapshot: at least `PLEX_POSTER_ALERT_PCT` percent (default 20) and at
-   least `PLEX_POSTER_ALERT_MIN` posters (default 25). That usually means a metadata refresh
-   replaced chosen artwork. On a normal week it sends nothing.
+   and reported 67 untouched posters as changed. What is left unpaired is then paired by
+   ratingKey, because a title Plex RE-MATCHES keeps its ratingKey and gets a new guid: without
+   that, a re-matched film was one title gone and one new, and its lost poster went unreported.
+   For each changed poster it asks Plex what is selected now and records a `reason` (see below).
+   It asks before writing the snapshot and gives up after a few questions without an answer: an
+   attempt killed after writing `latest.json` would be retried against its own snapshot, find no
+   change, and lose the alert.
+4. **`plex-posters-alert`** sends one push whenever ANY poster in a looked-after library changed
+   since the previous snapshot (`PLEX_POSTER_ALERT_MIN`, default 1). It is high priority unless
+   every change is an upload. It names the titles under the reason they changed, and the snapshot
+   that still has the old posters, which is the PREVIOUS one: `latest.json` already holds the new
+   posters by then. When nothing changed it sends nothing.
+
+### Why a poster changed (`ChangeReason`, decided by `classifyChange` in `lib.ts`)
+
+| Reason | What it means |
+|---|---|
+| `uploaded` | The poster showing now is an upload named after this very image: the owner put it there |
+| `rematched` | The title's guid changed: Plex tied it to another catalogue entry and dropped its poster, locked or not |
+| `unlocked` | An online poster is showing and the title is not locked: a metadata refresh replaced it |
+| `online` | An online poster is showing although the title is locked (the owner may have picked it in Plex) |
+| `removed` | The title has no poster any more |
+| `unknown` | Plex could not be asked |
+
+The alert used to wait for 20% of the library and at least 25 posters. Posters are locked now and
+none is expected to change unless the owner changes it, and the old threshold hid real losses: on
+2026-12-15 Plex matched four seasons it had held as unmatched (`local://` to `plex://` guids) and
+replaced their locked, uploaded posters. A lock stops a refresh; it does not stop a re-match. An
+image dropped that way is also gone from the title's poster list in Plex, so this archive is the
+only copy.
+
+Libraries named in `PLEX_POSTER_IGNORE_LIBRARIES` (default `Downloadable Library`) are backed up and
+listed in the report like the rest, but never count towards the alert.
 
 It is not limitable (no `inputKeys()`): a backup of some of the posters is not a backup.
 
@@ -109,7 +141,7 @@ it must not go unnoticed either. So:
 ## The ledger
 
 Only `plex-posters-alert` keeps one: a row keyed by the snapshot's timestamp, written when the
-mass-change push has gone out, so a retry of the stage cannot send it twice. The other three
+push has gone out, so a retry of the stage cannot send it twice. The other three
 stages keep no ledger. They are not `eachItem` loops on purpose: no title is ever "done", every
 one is looked at again each week, and what makes a poster skippable is its path, not a row.
 
@@ -136,15 +168,15 @@ matches is left alone. The header comment of the script lists every option.
 |---|---|---|
 | `PLEX_POSTER_ARCHIVE_DIR` | none (required) | The archive folder. Ignored under test, so a test can never write to the real archive |
 | `PLEX_POSTER_FETCH_CONCURRENCY` | 4 | Posters downloaded at once |
-| `PLEX_POSTER_ALERT_PCT` | 20 | Share of posters that must have changed for the alert |
-| `PLEX_POSTER_ALERT_MIN` | 25 | ...and the least number of posters |
+| `PLEX_POSTER_ALERT_MIN` | 1 | How many posters must have changed for the alert |
+| `PLEX_POSTER_IGNORE_LIBRARIES` | `Downloadable Library` | Libraries to leave out of the alert (comma-separated; empty for none). Shared with `plex-poster-lock` |
 
 Plex is reached through the shared client (`src/core/plex-client.ts`: `plexGet` for listings,
 `plexGetBinary` for the images) and every call goes through the `plex` service. Reads and
 writes of the archive go through the `fs` service. Credentials are the usual `PLEX_HOST` and
 `PLEX_API_TOKEN`.
 
-Stage limits: list 5 minutes, 3 retries. Fetch 2 hours, 2 retries (a first run into an empty
+Stage limits: list 15 minutes, 3 retries. Fetch 2 hours, 2 retries (a first run into an empty
 archive downloads every poster). Record 10 minutes, 2 retries. Alert 1 minute, 1 retry.
 
 The schedule sits after the nightly Plex-heavy runs and fifteen minutes after `mount-keeper`'s

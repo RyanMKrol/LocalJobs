@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PosterChange, PosterItem, PosterItemWithImage, SnapshotManifest, StoredImage } from './types.js';
+import type { ChangeReason, PosterItem, PosterItemWithImage, SnapshotManifest, StoredImage } from './types.js';
 
 export const ARCHIVE_MARKER = '.plex-poster-archive';
 /**
@@ -118,7 +118,7 @@ export const snapshotFileName = (createdAt: string): string => `posters-${create
 
 export interface SnapshotDiff {
   compared: number;
-  changed: PosterChange[];
+  changed: { before: PosterItemWithImage; now: PosterItemWithImage }[];
   added: string[];
   removed: string[];
 }
@@ -128,28 +128,50 @@ export interface SnapshotDiff {
  * CHANGED when the same title now points at different image bytes (a different
  * SHA-1), or has gained or lost its poster. Plex bumps the version in a poster's
  * path on any metadata refresh, so the path is not compared: only the bytes are.
+ *
+ * A title Plex re-matched has a new guid, so its identity key no longer finds it.
+ * What is left over on both sides is therefore paired once more by ratingKey, which
+ * a re-match keeps and Plex never reuses. Without that, a re-matched film would be
+ * reported as one title gone and one title new, and the poster it lost as no change.
  */
 export function diffSnapshots(previous: PosterItemWithImage[], current: PosterItemWithImage[]): SnapshotDiff {
   const before = new Map(previous.map((i) => [identityKey(i), i]));
   const seen = new Set<string>();
-  const changed: PosterChange[] = [];
+  const changed: SnapshotDiff['changed'] = [];
   const added: string[] = [];
   let compared = 0;
+  const currentKeys = new Set(current.map(identityKey));
+  const byRatingKey = (i: PosterItem) => `${i.sectionId}|${i.type}|${i.ratingKey}`;
+  const leftOver = new Map(previous.filter((i) => !currentKeys.has(identityKey(i))).map((i) => [byRatingKey(i), i]));
   for (const item of current) {
     const key = identityKey(item);
     seen.add(key);
-    const prev = before.get(key);
+    const prev = before.get(key) ?? leftOver.get(byRatingKey(item));
     if (!prev) {
       added.push(label(item));
       continue;
     }
     compared++;
-    const from = prev.image?.sha1 ?? null;
-    const to = item.image?.sha1 ?? null;
-    if (from !== to) changed.push({ label: label(item), type: item.type, ratingKey: item.ratingKey, from, to, file: item.image?.file ?? null });
+    seen.add(identityKey(prev));
+    if ((prev.image?.sha1 ?? null) !== (item.image?.sha1 ?? null)) changed.push({ before: prev, now: item });
   }
   const removed = previous.filter((i) => !seen.has(identityKey(i))).map(label);
   return { compared, changed, added, removed };
+}
+
+/**
+ * Why a poster changed (see ChangeReason). `selected` is Plex's name for the
+ * poster now showing, or undefined when Plex could not be asked. Plex names an
+ * upload after the SHA-1 of the file, and files a few of its OWN images under
+ * `upload://` with a different name, so only an upload named after this very image
+ * counts as one the owner made.
+ */
+export function classifyChange(before: PosterItemWithImage, now: PosterItemWithImage, selected: string | null | undefined): ChangeReason {
+  if (!now.image) return 'removed';
+  if (selected?.startsWith('upload://') && selected.endsWith(`/${now.image.sha1}`)) return 'uploaded';
+  if (before.guid && now.guid && before.guid !== now.guid) return 'rematched';
+  if (selected === undefined) return 'unknown';
+  return now.locked === false ? 'unlocked' : 'online';
 }
 
 /** Run an async function over a list with a fixed number of workers. */

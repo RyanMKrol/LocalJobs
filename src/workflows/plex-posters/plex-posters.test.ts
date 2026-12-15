@@ -9,12 +9,12 @@ import type { JobContext } from '../../engine/index.js';
 import { getWorkItem } from '../../db/store.js';
 import { plexPostersConfig } from './config.js';
 import { backupReport, posterList, posterSet } from './contracts.js';
-import { ARCHIVE_MARKER, assertArchiveReady, diffSnapshots, failureTolerance, identityKey, label, listArchiveImages, sha1, snapshotFileName, storeImage } from './lib.js';
+import { ARCHIVE_MARKER, assertArchiveReady, classifyChange, diffSnapshots, failureTolerance, identityKey, label, listArchiveImages, sha1, snapshotFileName, storeImage } from './lib.js';
 import { ALERT_JOB, runAlert } from './stages/alert.js';
 import { runFetch } from './stages/fetch.js';
 import { runList, type PlexGetter } from './stages/list.js';
 import { runRecord } from './stages/record.js';
-import type { BackupReport, PosterItem, PosterItemWithImage, PosterList, SnapshotManifest } from './types.js';
+import type { BackupReport, ChangeReason, PosterChange, PosterItem, PosterItemWithImage, PosterList, SnapshotManifest } from './types.js';
 
 const tmp = mkdtempSync(join(tmpdir(), 'lj-posters-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -79,7 +79,7 @@ test('diffSnapshots: a title held in two libraries, with a different poster in e
   }
   // And a real change in one library is seen, and named once.
   const d = diffSnapshots([inTv, inOther], [inTv, { ...inOther, image: img('new-poster') }]);
-  assert.deepEqual(d.changed.map((c) => `${c.ratingKey}:${c.from}->${c.to}`), ['20:other-poster->new-poster']);
+  assert.deepEqual(d.changed.map((c) => `${c.now.ratingKey}:${c.before.image?.sha1}->${c.now.image?.sha1}`), ['20:other-poster->new-poster']);
 });
 
 test('assertArchiveReady: refuses a folder with no marker and never creates the root', () => {
@@ -127,7 +127,7 @@ test('diffSnapshots: compares the bytes, not the path, and follows a title acros
   ];
   const d = diffSnapshots(before, now);
   assert.equal(d.compared, 3);
-  assert.deepEqual(d.changed.map((c) => `${c.label}:${c.from}->${c.to}`), ['Ronin (1999):bbb->zzz', 'Severance (2022) / Season 1:ddd->null']);
+  assert.deepEqual(d.changed.map((c) => `${label(c.now)}:${c.before.image?.sha1 ?? null}->${c.now.image?.sha1 ?? null}`), ['Ronin (1999):bbb->zzz', 'Severance (2022) / Season 1:ddd->null']);
   assert.deepEqual(d.added, ['New (1999)']);
   assert.deepEqual(d.removed, ['Gone (1999)']);
 });
@@ -146,6 +146,8 @@ test('list: every film and TV library, discovered from Plex; other kinds skipped
     asked.push(path);
     const reply = (v: unknown) => v as T;
     if (path === '/identity') return reply({ MediaContainer: { machineIdentifier: 'MID' } });
+    // Item 2 is not answered for; 901 carries a lock on something other than its poster.
+    if (path === '/library/metadata/1,2,900,901') return reply({ MediaContainer: { Metadata: [{ ratingKey: '1', Field: [{ name: 'thumb', locked: true }] }, { ratingKey: '900' }, { ratingKey: '901', Field: [{ name: 'title', locked: true }] }] } });
     if (path === '/library/sections') return reply({ MediaContainer: { Directory: [{ key: '4', title: 'Films', type: 'movie' }, { key: '5', title: 'TV', type: 'show' }, { key: '7', title: 'Music', type: 'artist' }] } });
     if (path.startsWith('/library/sections/4/all?type=1')) return reply({ MediaContainer: { Metadata: [{ ratingKey: '1', guid: 'plex://movie/1', title: 'Heat', year: 1995, thumb: '/library/metadata/1/thumb/5' }, { ratingKey: '2', title: 'No art' }] } });
     if (path.startsWith('/library/sections/5/all?type=2')) return reply({ MediaContainer: { Metadata: [{ ratingKey: '900', guid: 'plex://show/s1', title: 'Severance', year: 2022, thumb: '/library/metadata/900/thumb/1' }] } });
@@ -162,6 +164,7 @@ test('list: every film and TV library, discovered from Plex; other kinds skipped
     'show:Severance (2022):/library/metadata/900/thumb/1',
     'season:Severance (2022) / Season 2:/library/metadata/901/thumb/1',
   ]);
+  assert.deepEqual(list.items.map((i) => i.locked), [true, null, false, false], 'locked, unknown (never "not locked"), not locked, not locked');
   assert.equal(list.items[0].year, '1995', 'a numeric year is kept as text, as the manifest format has it');
   assert.equal(asked.some((p) => p.includes('/sections/7/')), false, 'the music library was not read');
   assert.ok(c.logs.some((l) => /skipping "Music"/.test(l)));
@@ -169,6 +172,20 @@ test('list: every film and TV library, discovered from Plex; other kinds skipped
 
   const empty: PlexGetter = async <T>(path: string): Promise<T> => (path === '/identity' ? { MediaContainer: { machineIdentifier: 'MID' } } : path === '/library/sections' ? { MediaContainer: { Directory: [{ key: '4', title: 'Films', type: 'movie' }] } } : { MediaContainer: {} }) as T;
   await assert.rejects(() => runList(ctx(), { get: empty }), /listed no films, shows or seasons/);
+});
+
+test('list: locks that cannot be read do not stop the backup', async () => {
+  const get: PlexGetter = async <T>(path: string): Promise<T> => {
+    if (path === '/identity') return { MediaContainer: { machineIdentifier: 'MID' } } as T;
+    if (path === '/library/sections') return { MediaContainer: { Directory: [{ key: '4', title: 'Films', type: 'movie' }] } } as T;
+    if (path.startsWith('/library/sections/4/all')) return { MediaContainer: { Metadata: [{ ratingKey: '1', guid: 'plex://movie/1', title: 'Heat', thumb: '/t/1' }] } } as T;
+    throw new Error('Plex HTTP 500');
+  };
+  const c = ctx();
+  const list = await runList(c, { get });
+  assert.equal(list.items.length, 1);
+  assert.equal(list.items[0].locked, null);
+  assert.ok(c.logs.some((l) => /could not read the locks of 1 title/.test(l)));
 });
 
 // ── stage 2: fetch ──
@@ -276,7 +293,7 @@ test('record: writes the dated snapshot and latest.json, then reports what chang
 
   const week2 = await runFetch(ctx(), listOf([movie('1', 'Heat', 2), movie('2', 'Ronin', 2), movie('4', 'New')]), { archiveDir: dir, indexFile, download: downloader({ '/library/metadata/1/thumb/2': 'AAA', '/library/metadata/2/thumb/2': 'ZZZ', '/library/metadata/4/thumb/1': 'DDD' }).download });
   const c = ctx();
-  const r2 = await runRecord(c, week2, { archiveDir: dir, now: new Date('2026-11-08T04:00:00.000Z') });
+  const r2 = await runRecord(c, week2, { archiveDir: dir, now: new Date('2026-11-08T04:00:00.000Z'), selectedPoster: async () => 'metadata://posters/agent_x' });
   assert.equal(r2.previousSnapshot, '2026-11-01T04:00:00.000Z');
   assert.deepEqual([r2.compared, r2.changed, r2.added, r2.removed], [2, 1, 1, 1]);
   assert.equal(r2.changedPct, 50);
@@ -310,51 +327,150 @@ test('record: a poster that failed to download is reported as a failure, not as 
   assert.deepEqual(r.failures.map((f) => f.label), ['Ronin (1999)']);
 });
 
+/** Run two backups of the same archive, a week apart, and return the second report. */
+async function twoWeeks(name: string, before: PosterItem[], now: PosterItem[], bytes: Record<string, string>, selectedPoster: (key: string) => Promise<string | null>, askTimeoutMs?: number): Promise<BackupReport> {
+  const dir = archive(name);
+  const indexFile = join(tmp, `${name}-index.json`);
+  const { download } = downloader(bytes);
+  await runRecord(ctx(), await runFetch(ctx(), listOf(before), { archiveDir: dir, indexFile, download }), { archiveDir: dir, now: new Date('2026-12-13T04:00:00.000Z') });
+  return runRecord(ctx(), await runFetch(ctx(), listOf(now), { archiveDir: dir, indexFile, download }), { archiveDir: dir, now: new Date('2026-12-20T04:00:00.000Z'), selectedPoster, askTimeoutMs });
+}
+
+test('record: says why each poster changed (the cases seen on the real library, 2026-12)', async () => {
+  const at = (i: PosterItem, v: number, over: Partial<PosterItem> = {}): PosterItem => ({ ...i, thumb: `/library/metadata/${i.ratingKey}/thumb/${v}`, locked: true, ...over });
+  const topBoy = { ...season('62457', 3), guid: 'local://62457' };
+  const hill = movie('12303', 'King of the Hill');
+  const mine = movie('1', 'Casino Royale');
+  const online = movie('2', 'The Holiday');
+  const gone = movie('3', 'Lost');
+  const film = { ...movie('4', 'Home film'), guid: 'local://4' };
+  const other = { ...movie('5', 'Elsewhere'), sectionId: '6', sectionTitle: 'Downloadable Library' };
+  const still = movie('6', 'Still');
+  const all = [topBoy, hill, mine, online, gone, film, other, still];
+  const bytes: Record<string, string> = {};
+  for (const i of all) { bytes[`/library/metadata/${i.ratingKey}/thumb/1`] = `old-${i.ratingKey}`; bytes[`/library/metadata/${i.ratingKey}/thumb/2`] = `new-${i.ratingKey}`; }
+  const asked: string[] = [];
+  const r = await twoWeeks('reasons', all.map((i) => at(i, 1)), [
+    at(topBoy, 2, { guid: 'plex://season/6b20' }),       // matched at last: its locked upload was dropped
+    at(hill, 2, { locked: false }),                        // the nightly refresh
+    at(mine, 2),                                           // the owner's own upload
+    at(online, 2),
+    { ...gone, thumb: null, locked: true },
+    at(film, 2, { guid: 'plex://movie/new' }),            // a re-matched FILM: no shared identity key left
+    at(other, 2, { locked: false }),
+    at(still, 1, { locked: false }),
+  ], bytes, async (key) => { asked.push(key); return key === '1' ? `upload://posters/${sha1(Buffer.from('new-1'))}` : `metadata://posters/agent_${key}`; });
+
+  assert.deepEqual(Object.fromEntries(r.changes.map((c) => [c.ratingKey, c.reason])), { 62457: 'rematched', 12303: 'unlocked', 1: 'uploaded', 2: 'online', 3: 'removed', 4: 'rematched', 5: 'unlocked' });
+  assert.equal(r.changed, 7);
+  assert.equal(r.watchedChanged, 6, 'the ignored library is recorded but does not count');
+  assert.equal(r.changes.at(-1)?.ratingKey, '5', 'the ignored library is listed last, so the cap can only cut that');
+  assert.deepEqual([r.added, r.removed], [0, 0], 'a re-matched film is one changed title, not one gone and one new');
+  const tb = r.changes.find((c) => c.ratingKey === '62457')!;
+  assert.deepEqual(tb.guidChange, { from: 'local://62457', to: 'plex://season/6b20' });
+  assert.equal(tb.previousFile, `images/${sha1(Buffer.from('old-62457'))}.jpg`);
+  assert.equal(asked.includes('6'), false, 'Plex is only asked about posters that changed');
+  assert.deepEqual(r.unlocked, { count: 2, sample: ['King of the Hill (1999)', 'Still (1999)'] });
+});
+
+test('classifyChange: one of Plex\'s own images filed under upload:// is not an upload by the owner', () => {
+  const img = (s: string) => ({ sha1: s, file: `images/${s}.jpg`, bytes: 1, contentType: 'image/jpeg' });
+  const a = { ...movie('1', 'Heat'), image: img('aaa') };
+  const b = { ...movie('1', 'Heat'), locked: true, image: img('bbb') };
+  assert.equal(classifyChange(a, b, 'upload://posters/bbb'), 'uploaded');
+  assert.equal(classifyChange(a, b, 'upload://posters/tv.plex.agents.series_bbb'), 'online');
+  assert.equal(classifyChange(a, b, undefined), 'unknown');
+  // A title matched again whose new poster the owner then uploaded: that is theirs.
+  assert.equal(classifyChange(a, { ...b, guid: 'plex://movie/other' }, 'upload://posters/bbb'), 'uploaded');
+  assert.equal(classifyChange(a, { ...b, guid: 'plex://movie/other' }, undefined), 'rematched');
+});
+
+test('record: a Plex that does not answer costs the reasons, not the snapshot or the alert', async () => {
+  const films = Array.from({ length: 20 }, (_, i) => movie(String(i + 1), `Film ${i + 1}`));
+  const bytes: Record<string, string> = {};
+  for (const f of films) { bytes[`/library/metadata/${f.ratingKey}/thumb/1`] = `o${f.ratingKey}`; bytes[`/library/metadata/${f.ratingKey}/thumb/2`] = `n${f.ratingKey}`; }
+  let asked = 0;
+  const r = await twoWeeks('silent-plex', films, films.map((f) => ({ ...f, thumb: `/library/metadata/${f.ratingKey}/thumb/2` })), bytes, () => { asked++; return new Promise(() => {}); }, 10);
+  assert.equal(r.watchedChanged, 20);
+  assert.ok(r.changes.every((c) => c.reason === 'unknown'));
+  assert.ok(asked <= 8, `stopped asking early (asked ${asked} times)`);
+  assert.equal(r.unlocked.count, 0, 'an unknown lock is not reported as unlocked');
+});
+
+test('record: a poster that failed to download last time is not a change when it can be read again', async () => {
+  const dir = archive('failed-then-back');
+  const indexFile = join(tmp, 'ftb-index.json');
+  const files: Record<string, string> = { '/library/metadata/1/thumb/1': 'AAA' };
+  const week1 = await runFetch(ctx(), listOf([movie('1', 'Heat'), movie('2', 'Ronin')]), { archiveDir: dir, indexFile, download: downloader(files).download });
+  await runRecord(ctx(), week1, { archiveDir: dir, now: new Date('2026-12-13T04:00:00.000Z') });
+  files['/library/metadata/2/thumb/1'] = 'BBB';
+  const week2 = await runFetch(ctx(), listOf([movie('1', 'Heat'), movie('2', 'Ronin')]), { archiveDir: dir, indexFile, download: downloader(files).download });
+  const r = await runRecord(ctx(), week2, { archiveDir: dir, now: new Date('2026-12-20T04:00:00.000Z'), selectedPoster: async () => null });
+  assert.equal(r.changed, 0);
+});
+
 // ── stage 4: alert ──
 
-const report = (over: Partial<BackupReport>): BackupReport => ({
-  createdAt: '2026-11-08T04:00:00.000Z', snapshotFile: 'snapshots/x.json', previousSnapshot: '2026-11-01T04:00:00.000Z',
+const change = (name: string, reason: ChangeReason, library = 'Films'): PosterChange => ({ label: name, library, reason, type: 'movie', ratingKey: name, from: 'a', to: 'b', file: null, previousFile: null, guidChange: null, locked: true });
+const report = (createdAt: string, changes: PosterChange[], over: Partial<BackupReport> = {}): BackupReport => ({
+  createdAt, snapshotFile: 'snapshots/x.json', previousSnapshot: '2026-11-01T04:00:00.000Z',
   counts: { items: 1000, downloaded: 0, reused: 1000, noPoster: 0, failed: 0 }, images: { distinct: 900, bytes: 1 },
-  compared: 1000, changed: 0, added: 0, removed: 0, changedPct: 0, changes: [], addedSample: [], removedSample: [], failures: [], ...over,
+  compared: 1000, changed: changes.length, watchedChanged: changes.filter((c) => c.library !== 'Downloadable Library').length, added: 0, removed: 0, changedPct: 0,
+  changes, unlocked: { count: 0, sample: [] }, addedSample: [], removedSample: [], failures: [], ...over,
 });
 function pusher(ok = true) {
   const sent: { title: string; body: string; priority?: string }[] = [];
   return { sent, push: async (title: string, body: string, opts?: { priority?: string }) => { sent.push({ title, body, priority: opts?.priority }); return ok ? { ok: true } : { ok: false, error: 'ntfy down' }; } };
 }
-const limits = { thresholdPct: 20, minChanged: 25 };
+const limits = { minChanged: plexPostersConfig.alertMinChanged() };
 
-test('alert: silent on a normal week and on the first snapshot', async () => {
+test('alert: silent when nothing changed, on the first snapshot, and for an ignored library', async () => {
   const p = pusher();
-  const quiet = await runAlert(ctx(), report({ changed: 12, changedPct: 1.2 }), { ...limits, push: p.push });
-  assert.equal(quiet.alerted, false);
-  const first = await runAlert(ctx(), report({ previousSnapshot: null }), { ...limits, push: p.push });
-  assert.equal(first.alerted, false);
-  // A large share of a tiny library is not enough on its own.
-  const tiny = await runAlert(ctx(), report({ compared: 10, changed: 5, changedPct: 50 }), { ...limits, push: p.push });
-  assert.equal(tiny.alerted, false);
+  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', []), { ...limits, push: p.push })).alerted, false);
+  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', [], { previousSnapshot: null }), { ...limits, push: p.push })).alerted, false);
+  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', [change('Uncle / Season 1', 'unlocked', 'Downloadable Library')]), { ...limits, push: p.push })).alerted, false);
   assert.deepEqual(p.sent, []);
 });
 
-test('alert: one high-priority push when a large share changed, and never twice for the same snapshot', async () => {
+test('alert: ONE poster changing is enough, at high priority, naming it, the reason and the snapshot to restore from', async () => {
+  assert.equal(limits.minChanged, 1);
   const p = pusher();
-  const big = report({ createdAt: '2026-11-15T04:00:00.000Z', changed: 400, changedPct: 40, changes: [{ label: 'Heat (1995)', type: 'movie', ratingKey: '1', from: 'a', to: 'b', file: null }] });
-  const d = await runAlert(ctx(), big, { ...limits, push: p.push });
-  assert.equal(d.alerted, true);
+  const one = report('2026-11-15T04:00:00.000Z', [change('Top Boy (2011) / Season 3', 'rematched')]);
+  const d = await runAlert(ctx(), one, { ...limits, push: p.push });
+  assert.deepEqual([d.alerted, d.changed, d.unexpected], [true, 1, 1]);
   assert.equal(p.sent.length, 1);
   assert.equal(p.sent[0].priority, 'high');
-  assert.match(p.sent[0].body, /400 of 1000 posters \(40%\) changed since 2026-11-01/);
-  assert.match(p.sent[0].body, /Heat \(1995\)/);
+  assert.match(p.sent[0].title, /1 changed without an upload/);
+  assert.match(p.sent[0].body, /matched these again.*\(1\): Top Boy \(2011\) \/ Season 3/);
+  assert.match(p.sent[0].body, /snapshots\/posters-2026-11-01T04-00-00-000Z\.json/, 'the PREVIOUS snapshot, not latest.json');
   assert.equal(getWorkItem(ALERT_JOB, '2026-11-15T04:00:00.000Z')?.status, 'success');
   // The stage is retried (or run again): no second push.
-  const again = await runAlert(ctx(), big, { ...limits, push: p.push });
-  assert.equal(again.alerted, true);
+  assert.equal((await runAlert(ctx(), one, { ...limits, push: p.push })).alerted, true);
   assert.equal(p.sent.length, 1);
+});
+
+test('alert: a week of the owner\'s own uploads is told at normal priority, with nothing to restore', async () => {
+  const p = pusher();
+  const d = await runAlert(ctx(), report('2026-11-16T04:00:00.000Z', [change('Chef', 'uploaded'), change('Speed', 'uploaded')]), { ...limits, push: p.push });
+  assert.deepEqual([d.alerted, d.changed, d.unexpected], [true, 2, 0]);
+  assert.equal(p.sent[0].priority, 'default');
+  assert.match(p.sent[0].title, /2 new uploads/);
+  assert.match(p.sent[0].body, /probably yours \(2\): Chef, Speed/);
+  assert.doesNotMatch(p.sent[0].body, /restore/);
+});
+
+test('alert: a very large change still fits in one push, unexpected changes first', async () => {
+  const p = pusher();
+  const many = Array.from({ length: 300 }, (_, i) => change(`A film with quite a long title, number ${i}`, (['rematched', 'unlocked', 'online', 'removed', 'unknown', 'uploaded'] as const)[i % 6]));
+  await runAlert(ctx(), report('2026-11-17T04:00:00.000Z', many), { ...limits, push: p.push });
+  assert.ok(p.sent[0].body.length < 4000, `${p.sent[0].body.length} characters`);
+  assert.match(p.sent[0].body, /and 40 more/);
+  assert.ok(p.sent[0].body.indexOf('matched these again') < p.sent[0].body.indexOf('probably yours'));
 });
 
 test('alert: a push that cannot be sent fails the stage and leaves it free to try again', async () => {
   const p = pusher(false);
-  const big = report({ createdAt: '2026-11-22T04:00:00.000Z', changed: 400, changedPct: 40 });
-  await assert.rejects(() => runAlert(ctx(), big, { ...limits, push: p.push }), /could not be sent: ntfy down/);
+  await assert.rejects(() => runAlert(ctx(), report('2026-11-22T04:00:00.000Z', [change('Heat', 'online')]), { ...limits, push: p.push }), /could not be sent: ntfy down/);
   assert.equal(getWorkItem(ALERT_JOB, '2026-11-22T04:00:00.000Z'), undefined);
 });
 

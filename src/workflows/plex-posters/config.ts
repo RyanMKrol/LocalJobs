@@ -42,8 +42,6 @@ export const plexPostersConfig = {
 
   /** How many posters to download at once. Default 4. */
   fetchConcurrency: (): number => Math.floor(positive(process.env.PLEX_POSTER_FETCH_CONCURRENCY, 4)),
-  /** Alert when at least this share of posters changed since the last snapshot. Default 20 (%). */
-  alertPct: (): number => positive(process.env.PLEX_POSTER_ALERT_PCT, 20),
-  /** ...and at least this many did, so a tiny library cannot trip it. Default 25. */
-  alertMinChanged: (): number => Math.floor(positive(process.env.PLEX_POSTER_ALERT_MIN, 25)),
+  /** Alert when at least this many posters changed since the last snapshot. Default 1: any change at all. */
+  alertMinChanged: (): number => Math.max(1, Math.floor(positive(process.env.PLEX_POSTER_ALERT_MIN, 1))),
 };

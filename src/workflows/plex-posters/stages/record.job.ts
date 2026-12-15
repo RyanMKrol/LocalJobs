@@ -12,8 +12,9 @@ export default defineStage({
     'archive, and refuses to record one that could not be restored. It then compares the new ' +
     'snapshot with the previous one, by the bytes of each title\'s poster (not its path, which Plex ' +
     'changes on any metadata refresh), and writes a report to data/out/backup-report.json: how many ' +
-    'posters are covered, how many changed, which titles are new or gone, and any that could not be ' +
-    'downloaded. Nothing in the archive is ever deleted. Read-only towards Plex.',
+    'posters are covered, how many changed and why (it asks Plex whether each new poster is an upload ' +
+    'or came from online, and notices when Plex has matched a title again), which titles are new or ' +
+    'gone, which posters are not locked, and any that could not be downloaded. Nothing in the archive is ever deleted. Read-only towards Plex.',
   timeoutMs: 600_000,
   maxRetries: 2,
   // The report is what this workflow is for, although one more stage follows it.
