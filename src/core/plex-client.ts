@@ -5,10 +5,10 @@ import { callService, effectiveServiceTimeoutMs } from './services.js';
 
 /**
  * Shared Plex + TMDB connectivity helper — used by every Plex-touching workflow
- * (ten of them: `missing-tv-seasons`, `missing-movies`, `tv-recommendations`,
+ * (eleven of them: `missing-tv-seasons`, `missing-movies`, `tv-recommendations`,
  * `movie-recommendations`, `plex-space-saver`, `plex-library-guard`,
- * `plex-language-fix`, `plex-profiles`, `plex-rename`, `plex-poster-backup`), not
- * owned by any single one of them. Self-contained: reads
+ * `plex-language-fix`, `plex-profiles`, `plex-rename`, `plex-poster-backup`,
+ * `plex-poster-lock`), not owned by any single one of them. Self-contained: reads
  * its own env vars directly, imports nothing from a workflow's `config.ts`
  * (mirroring how `src/services/*.service.ts` and `src/core/browser.ts` are
  * self-contained).
