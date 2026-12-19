@@ -101,6 +101,84 @@ workflow is under `src/engine/` (workflows import from `src/engine/index.js`), q
 `src/db/store/<domain>.ts`, and `src/core/` holds only what workflows share (`plex-client`,
 `browser`, `services`, `notifier`, `recommender/`, `dates`), the scheduler and `types.ts`.
 
+## How this project's backlog state is stored
+
+The rules a loop-invoked builder must obey are in the root `CLAUDE.md` ("Autonomous build
+harness"). This section is the detail behind them.
+
+### Who writes what
+
+- **`tracking/TASKS.json` is shell-owned.** The loop sets a task's `status` with a field-scoped
+  `jq` edit that preserves every other field. An agent never edits `status` or any other field.
+- **The owner's verdicts live in overlay files,** not in `TASKS.json`. The loop never writes
+  them, and an agent must not hand-edit them. Each is a disjoint git path, so no writer conflicts.
+
+  | Overlay | Shape | Set by |
+  |---|---|---|
+  | `tracking/reviews.json` | `id → { reviewed, at }` | the dashboard's reviewed toggle (`mark-reviewed.sh`) |
+  | `tracking/human-done.json` | `id → { done: true, at }` | "Mark done" on a needs-human task (`mark-done.sh`). Done implies reviewed |
+  | `tracking/manual-fail.json` | `id → { failed, reason, at }` | "Mark failed" on a done task (`mark-failed.sh`). A reason is required; `{ failed: false }` undoes it |
+
+- **The harness backlog dashboard** (`.harness/dashboard/server.js`, its own launchd agent on
+  port 4791) is the write surface. Its `POST /api/mark-{reviewed,done,failed}` endpoints shell
+  out to `scripts/mark-*.sh`, which write the overlay atomically and commit and push it
+  `[skip ci]` under the same mkdir repo lock the loop uses (`scripts/repo-lock.sh`), with fetch,
+  rebase and retry. A failed push is a non-fatal warning. The product dashboard and API have no
+  part in this: the product API never writes backlog state.
+- **The loop reconciles overlays into status at pre-flight** (`reconcile_overlays` in `loop.sh`).
+  human-done becomes `status=done`, so a needs-human blocker actually unblocks its dependents (the
+  loop keys on status, not the overlay). manual-fail becomes `status=failed`, a terminal status
+  the loop skips; it is not an automatic reopen. So the overlays are the owner's write surface and
+  `TASKS.json` status is the reconciled truth.
+- **A manual fail also corrects calibration.** The loop reads `manual-fail.json`: `policy.jq` /
+  `pick_base` re-count the task as a failure for tier tuning, and `audit_gate` drops it from its
+  `(layer × workType)` cell's confirmed-audited count, so that kind of work is built stronger and
+  audited more. Design: `docs/designs/manual-fail-signal.md`.
+
+### `status="blocked"` is the loop's own failure signal
+
+It is distinct from the owner's `failed`, and it is not an overlay. When `block_task()` gives up
+on a task (the agent reports `failed:blocked`, or `MAX_ATTEMPTS` is exhausted at the top tier), it
+writes the `failed:blocked <id> — <reason>` worklog marker and calls
+`set_task_status "$id" blocked` directly. The loop already owns `status`, so it needs no overlay.
+
+`blocked` is terminal for selection: `task_blocked()` in `loop.sh` / `postflight.sh` checks
+`status == "blocked"` first and falls back to the legacy worklog-marker grep for tasks blocked
+before the status existed (never backfilled, so both paths are kept). Calibration did not change
+with it: `policy.jq` already treats a `blocked: true` outcome row like an owner manual-fail, and
+`audit_gate()` already required `.blocked == false`. The status is a visibility upgrade, queryable
+on the dashboard the same way `failed` is.
+
+### A task's `do` and `doneWhen` live in a Markdown spec
+
+What to build and the bar for done are not strings in `TASKS.json`. They live in
+`tasks/TNNN.md` under `## Do` and `## Done when`, referenced by the task's `spec` field (a
+repo-relative path). A spec authored through `harness-convert-ideas` also opens with
+`## Overview`: one or two plain sentences on the point of the task. Older specs have none and are
+not backfilled.
+
+`TASKS.json` keeps every other field (`status`, `dependsOn`, `gate`, `model` / `effort` /
+`escalation`, `scope`, `tags`, `verify`, `design`), but not `reviewed`. The loop's prompt reads
+the orchestration fields from JSON and appends the spec verbatim; the backlog dashboard inlines
+each spec and renders it as markdown. Authoring a new task means a JSON object with a `spec`
+field plus its `tasks/TNNN.md`, created in the same edit.
+
+### Pair every chooser task with a review task
+
+Whenever a task builds several options for the owner to choose between (toggleable styles,
+strategy variants), author a paired `needs-human` review task in the same backlog edit. It
+depends on the chooser task, records the owner's choice, and unblocks a follow-up that hardcodes
+the winner and removes the toggle and the unused paths. Example chains: T099 / T113 / T116
+(choosers) to T126 / T127 / T128 (reviews).
+
+The same pattern covers any deliverable that needs a human sign-off before its dependents run,
+such as a risky deletion of shared framework code. `gate` is strictly binary: `null` (buildable)
+or `"needs-human"`. A third value, `"gate"`, once meant "the loop builds it, then a human reviews
+it before dependents proceed", and was removed because `loop.sh` never selects a task with any
+non-null gate, so such a task could be neither built nor marked done. Express "review this after
+it is built" as a separate `needs-human` task that depends on the built one, and point real
+successors at the review task.
+
 ## Bumping the base model (preserve calibration — migrate the ledger in lockstep)
 
 When a new model ships and you switch the harness to it, the difficulty calibration in
