@@ -188,8 +188,8 @@ advances to the next outstanding ones.
 > excluded from selection — a limited run could silently select 0 roots and no-op.
 > T163 replaced this with a 4-branch check keyed on propagation through the
 > TERMINAL stage, not just the entry stage — see `isRootPending` in
-> `src/db/store.ts` and root `CLAUDE.md`'s "Input lineage + manual run-limits
-> (T094)" section for the current, correct rule. Kept here for historical record;
+> `src/db/store.ts` and "Limited runs: choosing the roots" in `src/db/CLAUDE.md`
+> for the current, correct rule. Kept here for historical record;
 > do not treat the formula above as current.
 
 ### 4.2 — (2) Limit semantics + selection

@@ -8,8 +8,8 @@ LLM, no API/scrape calls, weekly cron.
 ## Why this exists
 
 Five `_overridden` flags exist so a dashboard edit can take ownership of a value away from
-its manifest/service-definition code default (see root `CLAUDE.md`'s many "user-editable +
-code-reconciled" conventions): `services.limits_overridden`,
+its manifest/service-definition code default (see "Workflow settings the owner can edit" in
+`src/api/CLAUDE.md`): `services.limits_overridden`,
 `workflows.schedule_overridden`, `workflows.max_concurrency_overridden`,
 `workflows.notify_enabled_overridden`, `jobs.timeout_ms_overridden`. Once set, that override
 persists in SQLite **forever** — nothing ever prompts the owner to fold a stable override

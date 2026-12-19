@@ -238,5 +238,8 @@ hand rather than in CI: `dashboard/scripts/mobile-check.mjs` for phone widths, a
 
 ## Reading further
 
-`CLAUDE.md` covers the architecture and conventions in full. Each workflow folder
-has its own `CLAUDE.md` describing how that particular one works and why.
+`CLAUDE.md` is the index: the architecture, the rules that apply everywhere, and a map
+of where the rest is written down. The detail for each area sits next to its code:
+`src/engine/`, `src/db/`, `src/api/`, `src/core/`, `src/services/`, `src/workflows/`
+and `dashboard/` each have a `CLAUDE.md`, and so does every workflow folder,
+describing how that particular one works and why.
