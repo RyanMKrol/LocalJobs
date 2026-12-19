@@ -18,7 +18,9 @@ export default defineStage({
     'plex-library-guard workflow independently detects too. It never touches a file. Its only writes ' +
     're-select, on a confirmed item and its season and show, the artwork that was showing before the move. ' +
     'A run with any confirmation failure fails itself, so the aggregate workflow notification surfaces it.',
-  timeoutMs: 1_800_000,
+  // 6 hours: one live Plex call per applied item, and a 10,000-item backlog blew 30 minutes three
+  // times. Folded in from a dashboard override that had stood since August 2026.
+  timeoutMs: 6 * 3_600_000,
   maxRetries: 3,
   inputs: {
     applied: { artifact: appliedRenames },

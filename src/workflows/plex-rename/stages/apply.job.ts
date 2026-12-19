@@ -24,7 +24,9 @@ export default defineStage({
     'removed only via rmdir-if-empty (structurally incapable of deleting files), and Plex is asked to ' +
     'rescan just the changed directories. Each file is applied at most once, EVER. Redoing one requires ' +
     'manually unsticking its ledger row.',
-  timeoutMs: 6 * 3_600_000,
+  // 96 hours: a multi-thousand-file batch of cross-share copies runs at about 55 files an hour.
+  // Folded in from a dashboard override that had stood since August 2026.
+  timeoutMs: 96 * 3_600_000,
   maxRetries: 1,
   // The verdicts are checked before this stage starts: a malformed eligible row
   // stops the run before any file is moved. It reads the discover rows too.

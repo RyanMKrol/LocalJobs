@@ -123,10 +123,22 @@ Three things that catch people out:
   daemon cannot be restarted while it does. Its schedule is held inside the quiet hours for that
   reason. Do not start one by hand casually.
 
-Open as of 2026-11-13 (delete a line when it is dealt with):
+Open as of 2026-12-19 (delete a line when it is dealt with):
 
-- Gemini prepayment credits are depleted, so the last stage of `places` fails every night (HTTP
-  402) and the run is `partial`. Only the owner can top them up.
+- Gemini prepayment credits were depleted, so the last stage of `places` failed every night (HTTP
+  402) and the run was `partial` from 27 October. Only the owner can top them up.
+- The `vercel` service cap is 30 a month and `vercel-daily-redeploy` deploys two sites a night,
+  so the cap runs out around the 15th and the rest of the month's runs skip while reporting
+  success.
+- `claude-warmer` treats a failed call as non-fatal and has notifications off, so an expired
+  Claude CLI login (about every four weeks) goes unnoticed until a workflow that needs it fails.
+- An item that used up its attempts counts as done, so a run with permanently failed items still
+  settles `skipped` and pushes a success (two perfumes, 18 places).
+- `mount-keeper` has had notifications off by dashboard override since August 2026, so a share
+  that cannot be mounted is not pushed. The override was left alone on purpose: decide whether
+  silence is wanted before folding it in.
+- `plex-rename-plan` re-logs all 28,000 files every day (about 850,000 log lines a month), and
+  `plex-library-guard` alerts on `plex-rename`'s own renames.
 - Most item-loop stages still write their loop by hand; only perfumes uses `eachItem`.
 
 ## What this project is
@@ -155,7 +167,7 @@ The repo ships 22 worked-example workflows under `src/workflows/`. Each one's fu
 | workouts-sync | `workouts-sync/` | Monthly Hevy workout sync and a Claude-narrated 6-month progress report |
 | listening-digest | `listening-digest/` | Monthly Last.fm digest: the current month and the trailing three |
 | projects-sync | `projects-sync/` | Weekly GitHub repo catalogue with a Claude-summarised profile per project |
-| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 08:00 and 16:00 |
+| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00 |
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Daily production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |

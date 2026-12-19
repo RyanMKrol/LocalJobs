@@ -17,9 +17,9 @@ const workflow: WorkflowDefinition = {
     'Daily Plex library safeguard: snapshots every media file (title, path, size) and alerts with ' +
     'one urgent push if the total library size decreases or any previously-seen file disappears.',
   category: 'regular-maintenance',
-  // Daily 10:30, staggered clear of the other Plex workflows (Sun 04:00/06:00,
-  // Sat 05:00, Mon 09:00) and the other daily jobs (07:00-08:00, 23:00).
-  schedule: '30 10 * * *',
+  // Daily 03:00, so a loss is reported before the morning. It was 10:30 in the manifest and
+  // 03:00 by dashboard override from August 2026; the override is now the default.
+  schedule: '0 3 * * *',
   idempotencyNote:
     'Re-scans the whole library fresh every run and diffs it against the baseline the last ' +
     'successful run saved, so a re-run just compares against the latest baseline again. ' +

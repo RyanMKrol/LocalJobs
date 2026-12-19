@@ -29,7 +29,7 @@ export default defineStage({
   description:
     'Sends one minimal "hi" prompt to a small, cheap Claude model purely to start the ' +
     'account\'s 5-hour rolling usage window. Claude plans meter usage in rolling windows, so ' +
-    'because this workflow runs at 08:00 and 16:00 every day, a window is already a couple of ' +
+    'because this workflow runs at 06:00 and 16:00 every day, a window is already a couple of ' +
     'hours old by the time intensive work starts, and it resets sooner than one opened by that ' +
     'work itself would. This job enforces no local quota or spend cap of its own: the upstream ' +
     'Claude plan is the only limit. A rate limit or quota ceiling is an expected, non-fatal ' +

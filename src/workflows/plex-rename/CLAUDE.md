@@ -91,7 +91,7 @@ What each stage records, all under its own job name and the shared key:
 | `plex-rename-confirm` | `success` when Plex shows the file at its new path (or `reason: 'reassociated'`); `skipped` while a rescan is pending; `failed` past the grace window | a `success` row is permanent |
 
 Schedule: daily at 05:00 (`0 5 * * *`). Timeouts: discover 1 hour, plan 15 minutes, verify
-30 minutes, apply 6 hours, confirm 30 minutes. Every stage has 3 retries except apply, which
+30 minutes, apply 96 hours, confirm 6 hours. Every stage has 3 retries except apply, which
 has 1.
 
 ## The stages
@@ -248,12 +248,12 @@ keeping, none of which are visible from the code alone:
   The interruptions cost nothing but time — each stranded partial was reconciled away on the
   next run, exactly as designed.
 - **Long batches need timeout overrides on BOTH mutating and verifying stages.** `apply`'s
-  6h manifest default is far short of a multi-thousand-file batch (cross-share copies run
+  original 6h default was far short of a multi-thousand-file batch (cross-share copies run
   ~55 files/hour vs ~1,200/hour for same-share renames); it was overridden to 96h from the
   dashboard. `confirm` is the subtler one: it makes ONE live Plex call per applied item, so a
   ~10k-item confirm backlog blew its 30-minute default three times in a row, each attempt
-  making partial progress. Overridden to 6h. Both are `_overridden` dashboard values, so per
-  the root doc's override rule they should be folded into the manifests as real defaults.
+  making partial progress. Overridden to 6h. Both overrides were folded into the manifests as
+  the real defaults in December 2026.
 - **The health valve genuinely fires on big batches.** The 14,419-item run stopped itself at
   item 13,276 when Plex stopped answering inside the 15s window; the remaining 1,144 items led
   the next run and applied cleanly. Working as intended — treat an early stop as routine, not

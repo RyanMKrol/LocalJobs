@@ -8,8 +8,8 @@ workflow landed; this guard is the single owner of the "library shrank" signal.
 
 ## What it does
 
-Single stage (`plex-library-guard-scan`, so no DAG edge), scheduled daily at 10:30
-(`30 10 * * *`, staggered clear of the other Plex workflows). The stage has a 5 minute timeout
+Single stage (`plex-library-guard-scan`, so no DAG edge), scheduled daily at 03:00
+(`0 3 * * *`). The stage has a 5 minute timeout
 and 3 retries. It declares no `inputKeys()`, so the workflow is not limitable. Each run:
 
 1. Fetches the movie section listing and the TV section's flat episode listing (`?type=4`)

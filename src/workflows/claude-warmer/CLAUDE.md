@@ -1,11 +1,11 @@
 # CLAUDE.md — src/workflows/claude-warmer/
 
 Sends one minimal Claude CLI prompt (`"hi"`, on a small Haiku model, `WARM_MODEL` in
-`claude-warm.job.ts`) at 08:00 and 16:00 every day (`'0 8,16 * * *'`), through `runClaude` in
+`claude-warm.job.ts`) at 06:00 and 16:00 every day (`'0 6,16 * * *'`), through `runClaude` in
 `src/services/claude.ts`, which calls the shared `claude-cli` service.
 
 **Why:** Claude accounts have a 5-hour rolling usage window. Firing at 16:00 starts a fresh window
-that resets around 21:00, and firing at 08:00 covers daytime starts. By the time you sit down to
+that resets around 21:00, and firing at 06:00 covers daytime starts. By the time you sit down to
 do intensive work, the usage window is already a couple of hours old rather than just started,
 which lowers the chance of running out of usage mid-session.
 
