@@ -177,6 +177,31 @@ test('same-share move: atomic rename — no copy, no partial, no hash, space che
   assert.equal(analysis.items[0].outcome, 'complete', 'journal completion detection handles the rename strategy');
 });
 
+test('the original name is recorded BEFORE the file moves, and a file whose name cannot be recorded is not moved', async () => {
+  const c = candidate();
+  const fs = makeMemFs({ ...MOUNT, [c.verify.localFrom!]: 'BYTES-11!!!' });
+  const records: { from: string; to: string; bytes: number; stillThere: boolean }[] = [];
+  const env = makeEnv(fs, [c], {
+    recordOriginalName: ({ from, to, bytes }) => {
+      records.push({ from, to, bytes, stillThere: fs.files.has(c.verify.localFrom!) });
+    },
+  });
+  await runApply(fakeCtx(), env.overrides);
+  assert.deepEqual(records, [{ from: c.from, to: c.to, bytes: 11, stillThere: true }]);
+  assert.equal(fs.files.has(c.verify.localTo!), true);
+
+  const d = candidate();
+  const fs2 = makeMemFs({ ...MOUNT, [d.verify.localFrom!]: 'BYTES-11!!!' });
+  const env2 = makeEnv(fs2, [d], {
+    recordOriginalName: () => {
+      throw new Error('disk full');
+    },
+  });
+  await runApply(fakeCtx(), env2.overrides);
+  assert.equal(fs2.files.has(d.verify.localFrom!), true, 'untouched');
+  assert.equal(getWorkItem('plex-rename-apply', d.itemKey)?.status === 'success', false);
+});
+
 test('emptied nested release wrappers are removed up the ancestor chain, stopping at the library root', async () => {
   // The Mr Robot husk shape: TV/Wrapper S01-S04/Season S02/file.mkv — moving
   // the only file out must remove Season S02 AND the outer wrapper, but never

@@ -20,6 +20,7 @@ import {
 } from '../lib.js';
 import { MoveError, performAtomicRenameMove, performVerifiedMove, PARTIAL_SUFFIX, type MoveStep } from '../move.js';
 import { pathKey, posixDirname } from '../naming.js';
+import { appendOriginalName, type MoveRecord } from '../original-names.js';
 import type { ApplyDetail, DiscoverDetail, PathMapPair, VerifyDetail } from '../types.js';
 import { ledgerSuccessRows } from './ledger.js';
 
@@ -49,6 +50,8 @@ export interface ApplyOverrides {
   journalDir?: string;
   reportDir?: string;
   triggerBackup?: typeof triggerButlerBackup;
+  /** Appends to the permanent original-names record (injectable for tests). */
+  recordOriginalName?: (record: MoveRecord & { at: string }) => void;
   refreshSection?: typeof plexRefreshSection;
   /** Read an item's artwork candidates (injected in tests; live Plex by default). */
   fetchArtwork?: (ratingKey: string, kind: ArtworkKind) => Promise<{ key: string; ratingKey: string; selected: boolean }[]>;
@@ -134,6 +137,8 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
   const recordButler = opts.recordButler ?? (() => recordUsage(BUTLER_METER));
   const probeHealth = opts.probeHealth ?? (() => probePlexHealth(plexRenameConfig.healthProbeTimeoutMs));
   const now = opts.now ?? (() => new Date());
+  const recordOriginalName =
+    opts.recordOriginalName ?? ((r: MoveRecord & { at: string }) => appendOriginalName(plexRenameConfig.originalNamesFile, r));
 
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   ctx.log(
@@ -446,6 +451,18 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
       }
     } catch (err) {
       ctx.log(`    (could not read current artwork selection: ${err instanceof Error ? err.message : err})`, 'warn');
+    }
+
+    // The permanent record of the old name, BEFORE the move: it is the evidence the identity
+    // checks need later, and unlike the ledger and the journal it survives a reset. No record,
+    // no rename. (A record of a move that then fails is harmless: nothing sits at its `to`.)
+    try {
+      recordOriginalName({ at: now().toISOString(), from: verify.from, to: verify.to, bytes: verify.bytes ?? 0 });
+    } catch (err) {
+      const reason = `could not save the original name (${err instanceof Error ? err.message : err})`;
+      skippedAtApply.push({ name: verify.name, reason });
+      say(`⊘ "${verify.name}" not renamed: ${reason}`, 'warn');
+      continue;
     }
 
     j.append({ kind: 'item-planned', at: now().toISOString(), itemKey, ratingKey, partId, title: verify.name, from: verify.from, to: verify.to, ops });

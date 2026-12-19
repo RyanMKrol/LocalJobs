@@ -21,8 +21,12 @@ export interface PlexMedia {
 
 export interface PlexMetadataItem {
   ratingKey: string;
+  /** `plex://…` when Plex matched the item, `local://…` when it made it up from the file name. */
+  guid?: string;
   title: string;
   type: string; // 'movie' | 'show' | 'episode'
+  /** Running time in milliseconds. */
+  duration?: number;
   year?: number;
   originallyAvailableAt?: string; // "YYYY-MM-DD"
   editionTitle?: string;
@@ -82,6 +86,8 @@ export interface DiscoverDetail {
   movie?: MovieRef;
   show?: ShowRef;
   episodes?: EpisodeRef[];
+  /** Running time of the file in milliseconds (episodes only). */
+  durationMs?: number;
 }
 
 export type PlanDecisionKind = 'rename' | 'already-canonical' | 'skip';

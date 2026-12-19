@@ -175,6 +175,7 @@ function collectShowParts(
     mediaCount: number;
     partCount: number;
     partIndex: number;
+    durationMs?: number;
     firstLeafRatingKey: string;
     episodes: EpisodeRef[];
   }
@@ -187,6 +188,7 @@ function collectShowParts(
       episode: leaf.index ?? -1,
       title: leaf.title,
       airDate: leaf.originallyAvailableAt,
+      matched: leaf.guid === undefined ? undefined : !leaf.guid.startsWith('local://'),
     };
     const mediaCount = leaf.Media?.length ?? 0;
     for (const media of leaf.Media ?? []) {
@@ -209,6 +211,7 @@ function collectShowParts(
             mediaCount,
             partCount,
             partIndex,
+            durationMs: leaf.duration,
             firstLeafRatingKey: leaf.ratingKey,
             episodes: [ep],
           });
@@ -234,6 +237,7 @@ function collectShowParts(
       rootPath: rootFor(g.file, roots),
       show: showRef,
       episodes: eps,
+      durationMs: g.durationMs,
     });
   }
 }

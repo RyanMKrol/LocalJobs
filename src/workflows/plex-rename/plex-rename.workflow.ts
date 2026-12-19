@@ -8,7 +8,9 @@ import type { WorkflowDefinition } from '../../core/types.js';
  * the canonical Plex conventions (Title (Year) {tmdb-N}/..., Show (Year)
  * {tvdb-N}/Season NN/..., plus a .plexmatch per show) using Plex's OWN current
  * matches as the source of truth, so the whole library becomes
- * deterministically re-discoverable from disk alone.
+ * deterministically re-discoverable from disk alone. Plex can number a season
+ * differently from its files, so plan holds an episode rename unless the file's
+ * original name and length agree with the episode Plex shows it as.
  *
  * discover → plan → verify are read-only. apply is the only stage that changes
  * files: a same-share move is one atomic rename, a cross-share or case-only
@@ -30,7 +32,8 @@ const workflow: WorkflowDefinition = {
     'Plans (and, once the probation gate is enabled, applies) canonical Plex-convention renames for every ' +
     'movie and TV episode file, using Plex\'s own matches as truth: "Title (Year) {tmdb-N}" folders, ' +
     '"Show (Year) {tvdb-N}/Season NN" trees, and a .plexmatch per show — so the library re-matches ' +
-    'deterministically if the Plex database is ever lost. Daily; report-only until apply is enabled.',
+    'deterministically if the Plex database is ever lost. An episode is only renamed when its original name and ' +
+    'length agree with the episode Plex shows it as; doubtful ones are held and reported. Daily; report-only until apply is enabled.',
   idempotencyNote:
     'Discover, plan, and verify are snapshots recomputed fresh every run — a file\'s rename DECISION always ' +
     'reflects the current library state, and a renamed file converges to "already canonical" automatically. ' +

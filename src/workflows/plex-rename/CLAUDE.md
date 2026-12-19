@@ -47,6 +47,10 @@ the library becomes deterministically re-discoverable from disk alone.
 6. **Never overwrite, never guess.** Target exists → skip. Metadata ambiguous/unmatched → typed
    skip. Existing `.plexmatch` (source tree, or divergent content at the target) → skip. Non-media
    siblings whose ownership is unclear (a lone `English.srt`) are left behind and reported.
+7. **Know which episode a file is before numbering it, and never lose its original name**
+   (2026-12). An episode rename is held when the evidence disagrees with Plex or cannot be
+   fetched. The original name is saved to `original-names.ndjson` before the move. If that write
+   fails, the file is not moved.
 
 ## DAG: 5 stages, all keyed `${ratingKey}::part${partId}`
 
@@ -116,8 +120,9 @@ has 1.
   lingered and re-noised every apply run as "source no longer present" soft-skips). Limited runs
   never prune (they only re-mark selected roots), and the once-ever apply/confirm ledgers are
   NEVER pruned — deleting those rows would re-arm already-done mutations.
-- **plan**: pure naming-engine computation (`naming.ts`), recomputed every run (plans are derived
-  state). No disk, no Plex. Passes `siblings: []` — sidecar enumeration is verify's job, because
+- **plan**: naming-engine computation (`naming.ts`), recomputed every run (plans are derived
+  state), then the episode identity check (`identity.ts`, next section), which can only turn a
+  rename into a skip. No media files, no Plex. Passes `siblings: []` — sidecar enumeration is verify's job, because
   directory listings are a FILESYSTEM fact. Cross-item collision pass (`finalizePlan`) downgrades
   duplicate targets deterministically. Detail carries from → to per item (the StageIoPanel report
   the owner reviews during probation).
@@ -194,8 +199,12 @@ run is retried and reported instead of planning from a partial picture of the li
   file name only (folder shared).
 - **`.plexmatch`:** identity pins only (title/year + every known id), NO `ep:` lines (canonical
   `sNNeNN` names parse deterministically; per-episode hints couple the file to exact paths).
-- **Anime:** names come from Plex's OWN parentIndex/index belief — self-consistent on rescan. If
-  Plex's match is wrong, the plan report is the v1 mitigation (garbage-in isn't detectable here).
+- **Numbering:** names come from Plex's OWN parentIndex/index, which this library takes from TMDB.
+  The `{tvdb-N}` in a folder name only identifies the show. The engine cannot tell that Plex has
+  the wrong episode. `identity.ts` does that.
+- **Multi-episode files** carry every title (`s06e04-e05 - Niagara (1) & Niagara (2)`), falling
+  back to the first title, then none, when the name is too long. Files named before 2026-12 carry
+  only the first title. That still counts as canonical, so they are not renamed again.
 - **One folder per show — the home-root consolidation rule (2026-08).** A show split across
   shares (e.g. seasons 1–2 on volume2, 3–5 on volume1) consolidates into ONE folder on its HOME
   root: `chooseShowHomeRoots` picks, per show, the library root already holding the most BYTES of
@@ -220,6 +229,38 @@ run is retried and reported instead of planning from a partial picture of the li
   drained; apply now climbs bottom-up, journal op carries `stopRoot`), each step structurally
   incapable of deleting files and stopping strictly below the library root. Pre-fix husks (4)
   were swept by hand.
+
+## The episode identity check (`identity.ts`, 2026-12)
+
+**What went wrong.** Plex decides which episode a file is from the number in its name. The sweep
+renamed files by Plex's current list without asking whether the number still meant the same
+episode. TMDB often lists a double episode once where the release counted it twice (The Office
+s06e04-05, Niagara). Every later file in that season was then shown as its neighbour, and the
+rename wrote the wrong title into the name, destroying the evidence. About 520 files were affected.
+
+**The check.** It runs in plan, for every show with an episode rename waiting, and looks at all of
+that show's files. Evidence: the file's original name, its running time, and TMDB's current season.
+
+| Reason | Meaning | Who sorts it out |
+|---|---|---|
+| `wrong-episode` | the original title belongs to a different episode | fix the numbers by hand |
+| `episode-count` | the file covers more or fewer episodes than Plex gives it | fix the numbers by hand |
+| `season-on-hold` | another file in the season is wrong, so this one may have moved too | clears with the season |
+| `plex-out-of-date` | TMDB has a newer title, or the name already matches TMDB | refresh the show in Plex |
+| `unmatched-episode` | Plex has no real match, its title comes from the file name | clears when Plex matches it |
+| `catalogue-unavailable` | TMDB could not be reached | next run retries |
+
+The first four go out in one notification per run, only when newly held. Design rules:
+
+- **Doubt means hold, never guess.** The check never proposes a different number.
+- **No title in the original name is not doubt.** Most anime releases have only a number. Those are
+  checked by running time alone, so a same-length mix-up in such a season is not detectable.
+- **TMDB is ignored for a season whose titles don't agree with Plex's** (a show set to another
+  ordering), so a deliberate choice in Plex is not reported as an error.
+
+**`data/original-names.ndjson`** (`original-names.ts`) is append-only and outside `data/out/`, so
+"Clear output data" does not remove it. Chains are followed by path AND size, because renumbering
+a season gives one file the name another file had before. Never follow them by path alone.
 
 ## Plex health gate (2026-08-11 incident)
 
@@ -377,6 +418,9 @@ work never touched before believing it.
 
 ## One-time repair scripts (manual, dry-run by default, never scheduled)
 
+- **`scripts/plex-rename-backfill-original-names.ts`** — fills `original-names.ndjson` from the
+  apply ledger for files renamed before the record existed. Run once, before the first run of the
+  identity check. Appends to that one file only, and is safe to repeat.
 - **`scripts/plex-rename-backfill-subtitles.ts`** — re-unites subtitles stranded by pre-fix runs,
   using the apply ledger's own from → to record to know where each belongs. Copy → checksum →
   delete, same procedure as the workflow. Ran 2026-08-17: 3,984 moved, 0 failed.
@@ -469,7 +513,7 @@ exact-string by default; pass `{ caseInsensitive: true }` to make it fold case l
 SMB shares, which is the only way a case-only rename test can fail on broken code. `naming.test.ts` is the
 table-driven engine suite (real-library-shaped cases: anime brackets, Steins;Gate, loose movies,
 date-based shows, specials, e100, collisions). Stage tests cover: snapshot re-marking (discover),
-decision recomputation + collision downgrades (plan), every verify ineligibility reason including
+decision recomputation + collision downgrades + identity holds and their notification (plan), every verify ineligibility reason including
 the mount-missing vs file-missing distinction and all three `.plexmatch` outcomes,
 `move.test.ts`'s hook-before-effect ordering + checksum-mismatch + caseOnly ordering,
 `journal.test.ts`'s torn-tail tolerance + unresolved classification, `apply.test.ts`'s rehearsal

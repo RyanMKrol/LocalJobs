@@ -8,7 +8,7 @@ export default defineStage({
     'Root stage of the plex-rename workflow. Walks the configured Plex movie + TV library sections LIVE ' +
     '(deliberately never cached — a rename pipeline must never plan off a stale listing) and records one ' +
     'work_items row per physical file, keyed "<ratingKey>::part<partId>", carrying everything the naming ' +
-    'engine needs: the current Plex-side file path and size, the title\'s tmdb/tvdb/imdb ids from its own ' +
+    'engine needs: the current Plex-side file path, size and running time, whether Plex matched the episode, the title\'s tmdb/tvdb/imdb ids from its own ' +
     'Plex Guids, movie year/edition, episode season/episode/title/air-date (multi-episode files are grouped ' +
     'into one row listing every episode they represent), and the library root the file lives under, taken ' +
     'from Plex\'s own section Location paths. Rows are SNAPSHOTS re-recorded on every run — after a rename ' +

@@ -41,6 +41,8 @@ export const plexRenameConfig = {
   outDir: resolve(dataDir, 'out'),
   journalDir: resolve(dataDir, 'out', 'journal'),
   reportDir: resolve(dataDir, 'out', 'reports'),
+  /** Every file's name before it was first renamed. Outside `out` on purpose: "Clear output data" must not reach it. */
+  originalNamesFile: resolve(dataDir, 'original-names.ndjson'),
 
   /** The movie library section to scan. Default 4 (the owner's "Movies"). */
   movieSection: process.env.PLEX_MOVIE_SECTION ?? '4',

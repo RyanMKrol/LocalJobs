@@ -264,6 +264,22 @@ function mediaMove(d: RenameDecision): Extract<NamingOp, { op: 'move' }> {
     }),
   );
   assert.ok(mediaMove(multi).to.includes('s01e01-e02'), 'contiguous same-season range token');
+  assert.ok(mediaMove(multi).to.endsWith(' - s01e01-e02 - Part 1 & Part 2.mkv'), 'a multi-episode file carries every title');
+
+  // Names written before 2026-12 carry only the first title: still correct, never re-planned.
+  const twoTitles = [
+    { ratingKey: 'a', season: 1, episode: 1, title: 'Part 1' },
+    { ratingKey: 'b', season: 1, episode: 2, title: 'Part 2' },
+  ];
+  const oldStyle = mediaMove(multi).to.replace('Part 1 & Part 2', 'Part 1');
+  assert.equal(decideRename(episodeInput({ file: oldStyle, episodes: twoTitles })).kind, 'already-canonical', 'first-title-only name is left alone');
+  const wrongFirst = mediaMove(multi).to.replace('Part 1 & Part 2', 'Something Else');
+  assert.equal(decideRename(episodeInput({ file: wrongFirst, episodes: twoTitles })).kind, 'rename', 'any other title is not');
+  // Placeholders and repeats add nothing; too many long titles fall back to the first.
+  const half = decideRename(episodeInput({ episodes: [twoTitles[0], { ...twoTitles[1], title: 'Episode 2' }] }));
+  assert.ok(mediaMove(half).to.endsWith(' - s01e01-e02 - Part 1.mkv'));
+  const long = decideRename(episodeInput({ episodes: [1, 2, 3].map((n) => ({ ratingKey: `l${n}`, season: 1, episode: n, title: `${n} ${'x'.repeat(100)}` })) }));
+  assert.ok(mediaMove(long).to.endsWith(` - s01e01-e03 - 1 ${'x'.repeat(100)}.mkv`), 'over budget: the first title only, never a cut one');
   const crossSeason = decideRename(
     episodeInput({
       episodes: [

@@ -12,18 +12,22 @@
  *   Movie:   {root}/Title (Year) {tmdb-N}/Title (Year) {tmdb-N}[ {edition-X}][ - ptN].ext
  *   Episode: {root}/Show (Year) {tvdb-N}/Season NN/Show (Year) - sNNeNN[-eMM] - Title.ext
  *
+ * (a multi-episode file carries every title: "s06e04-e05 - Niagara & Mafia")
+ *
  * ID policy: movies prefer tmdb (this repo's identity convention, see
  * `extractTmdbId` in src/core/plex-client.ts) falling back to imdb; shows
- * prefer tvdb (the Plex TV agent's canonical ordering source) falling back to
- * tmdb. NO id → skip `missing-id`: an unmatched title's Plex metadata is
+ * prefer tvdb falling back to tmdb. The tvdb tag is an identity pin only: the
+ * library NUMBERS episodes by TMDB (Plex dropped TheTVDB on 2026-12-03). NO id → skip `missing-id`: an unmatched title's Plex metadata is
  * filename-derived garbage, and renaming from garbage cements a wrong match.
  *
  * Anime / absolute-numbering note: episode names come from Plex's OWN current
  * belief (parentIndex/index), so a file named with an absolute number that
  * Plex matched to S02E01 becomes `s02e01` — self-consistent on rescan, and
- * reinforced by the emitted `.plexmatch`. If Plex's match is WRONG, this bakes
- * the wrong belief into the filename; the plan report (reviewed during the
- * probation period) is the v1 mitigation — garbage-in is not detectable here.
+ * reinforced by the emitted `.plexmatch`. If Plex's match is WRONG, this would
+ * bake the wrong belief into the filename, and nothing here can tell. The plan
+ * stage therefore checks every episode rename against identity.ts first (the
+ * file's original name, its running time and TMDB's list) and holds the ones
+ * that don't agree.
  */
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -69,6 +73,9 @@ export interface EpisodeRef {
   title?: string;
   /** originallyAvailableAt, "YYYY-MM-DD" — required for date-based shows. */
   airDate?: string;
+  /** False when Plex only knows the show and made this episode up from the file name
+   *  (a `local://` guid). Undefined when unknown. Used by identity.ts. */
+  matched?: boolean;
 }
 
 /** One physical media file = one engine input. */
@@ -118,7 +125,14 @@ export type SkipReason =
   | 'sample-filter-hazard'
   | 'target-collision'
   | 'already-canonical'
-  | 'ambiguous-metadata';
+  | 'ambiguous-metadata'
+  // Held by the identity checks (identity.ts): Plex's belief about the file is contradicted.
+  | 'unmatched-episode'
+  | 'wrong-episode'
+  | 'episode-count'
+  | 'season-on-hold'
+  | 'plex-out-of-date'
+  | 'catalogue-unavailable';
 
 export type NamingOp =
   | { op: 'mkdir'; path: string }
@@ -580,6 +594,9 @@ function showIdTag(s: ShowRef): string | null {
   return null;
 }
 
+/** Titles joined in a multi-episode name: "Niagara & Mafia" shows a wrong pairing at a glance, "Niagara" hides it. */
+const TITLE_JOINER = ' & ';
+
 /** True for Plex's placeholder episode titles that add nothing to a filename. */
 function isPlaceholderTitle(title: string): boolean {
   return /^episode\s+\d+$/i.test(title.trim()) || /^tba$/i.test(title.trim());
@@ -696,13 +713,20 @@ export function decideRename(input: RenameInput): RenameDecision {
   // Episode titles are all-or-nothing: sanitized at the full component budget
   // (never mid-truncated into gibberish) — if the resulting file name is over
   // budget, the ladder below drops the title ENTIRELY rather than clipping it.
-  const epTitleRaw = first.title && !isPlaceholderTitle(first.title) ? sanitizeComponent(first.title, MAX_COMPONENT_BYTES) : null;
-  let fileName = epTitleRaw
-    ? `${showBase} - ${epToken} - ${epTitleRaw}${partSuffix}.${ext}`
-    : `${showBase} - ${epToken}${partSuffix}.${ext}`;
+  // A multi-episode file carries EVERY episode's title, so its name shows what is in it.
+  const titleOf = (e: EpisodeRef) => (e.title && !isPlaceholderTitle(e.title) ? sanitizeComponent(e.title, MAX_COMPONENT_BYTES) : null);
+  const nameWith = (title: string | null) =>
+    title ? `${showBase} - ${epToken} - ${title}${partSuffix}.${ext}` : `${showBase} - ${epToken}${partSuffix}.${ext}`;
+  const firstOnly = nameWith(titleOf(first));
+  const allTitles = [...new Set(episodes.map(titleOf).filter((t): t is string => t !== null))];
+  let fileName = nameWith(allTitles.length > 0 ? allTitles.join(TITLE_JOINER) : null);
+  // Files named before 2026-12 carry only the first title. That is still a correct name, and apply moves a
+  // file once ever, so treat it as done instead of planning the same 300 cosmetic renames for ever.
+  if (episodes.length > 1 && mediaName.normalize('NFC') === firstOnly.normalize('NFC')) fileName = firstOnly;
+  if (byteLen(fileName) > MAX_COMPONENT_BYTES) fileName = firstOnly;
   if (byteLen(fileName) > MAX_COMPONENT_BYTES) {
-    // Length fallback ladder: drop the episode title first, then give up.
-    fileName = `${showBase} - ${epToken}${partSuffix}.${ext}`;
+    // Length fallback ladder: all titles, then the first one, then none, then give up.
+    fileName = nameWith(null);
     if (byteLen(fileName) > MAX_COMPONENT_BYTES) {
       return skip('path-too-long', `even without an episode title the name exceeds ${MAX_COMPONENT_BYTES} bytes: "${fileName}"`);
     }

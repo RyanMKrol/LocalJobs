@@ -83,7 +83,11 @@ export const renamePlan = ledgerArtifact({
   summary: (rows) => `${rows.length} decision(s), ${rows.filter((r) => (r.detail as PlanDetail | null)?.decision === 'rename').length} to rename`,
   items: (rows) => rows.map((r) => {
     const d = r.detail as PlanDetail | null;
-    return { id: r.itemKey, title: named(r), fields: [{ label: 'Decision', value: String(d?.decision ?? '?') }, ...(d?.to ? [{ label: 'To', value: d.to }] : [])] };
+    return { id: r.itemKey, title: named(r), fields: [
+      { label: 'Decision', value: String(d?.decision ?? '?') },
+      ...(d?.to ? [{ label: 'To', value: d.to }] : []),
+      ...(d?.reasonDetail ? [{ label: 'Why', value: d.reasonDetail }] : []),
+    ] };
   }),
 });
 

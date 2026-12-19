@@ -116,3 +116,115 @@ test('runPlan downgrades duplicate targets to collisions and recomputes on every
   await runPlan(fakeCtx(), { readDiscoverRows: () => [dup[0]] });
   assert.equal(planOf('d1::part1').decision, 'rename', 'plans are derived state, recomputed each run');
 });
+
+// ── Identity checks ──
+
+const OFFICE = { ratingKey: 'off', title: 'The Office (US)', year: 2005, tvdbId: 73244, tmdbId: 2316 };
+const TV = '/volume1/Share/TV';
+const S6 = [[4, 'Niagara', 45], [5, 'Mafia', 23], [6, 'The Lover', 23]] as const;
+
+function officeRow(key: string, name: string, episodes: [number, string][], minutes: number, bytes: number, over: Partial<DiscoverDetail> = {}) {
+  return {
+    itemKey: key,
+    detail: {
+      name: `The Office (US) — ${key}`,
+      kind: 'episode',
+      file: `${TV}/The Office Rel/${name}`,
+      partId: 1,
+      partSize: bytes,
+      mediaCount: 1,
+      partCount: 1,
+      partIndex: 0,
+      rootPath: TV,
+      show: OFFICE,
+      episodes: episodes.map(([episode, title]) => ({ ratingKey: `${key}-${episode}`, season: 6, episode, title, matched: true })),
+      durationMs: minutes * 60_000,
+      ...over,
+    } as DiscoverDetail,
+  };
+}
+
+function harness() {
+  const pushes: string[] = [];
+  const seasons: string[] = [];
+  return {
+    pushes,
+    seasons,
+    opts: {
+      readMoves: () => [] as { from: string; to: string; bytes: number }[],
+      fetchSeason: async (id: number, season: number) => {
+        seasons.push(`${id}/${season}`);
+        return S6.map(([episode, title, minutes]) => ({ season, episode, title, minutes }));
+      },
+      push: async (_title: string, body: string) => {
+        pushes.push(body);
+        return { ok: true };
+      },
+    },
+  };
+}
+
+const SHIFTED = () => [
+  officeRow('o4::part4', 'The Office - S06E04-E05 - Niagara (1080p).mkv', [[4, 'Niagara'], [5, 'Mafia']], 43, 1004),
+  officeRow('o6::part6', 'The Office - S06E06 - Mafia (1080p).mkv', [[6, 'The Lover']], 22, 1006),
+];
+
+test('runPlan holds a shifted season instead of renaming it, and says so once', async () => {
+  const h = harness();
+  await runPlan(fakeCtx(), { readDiscoverRows: SHIFTED, ...h.opts });
+  assert.equal(planOf('o4::part4').reason, 'episode-count');
+  assert.equal(planOf('o6::part6').reason, 'wrong-episode');
+  assert.equal(planOf('o6::part6').to, undefined, 'a held file carries no target, so verify and apply never see it');
+  assert.equal(h.pushes.length, 1);
+  assert.match(h.pushes[0], /The Office \(US\) season 6: 2 file/);
+
+  await runPlan(fakeCtx(), { readDiscoverRows: SHIFTED, ...h.opts });
+  assert.equal(h.pushes.length, 1, 'the next run holds the same files without a second push');
+});
+
+test('runPlan judges a renamed neighbour by its ORIGINAL name, which its current name hides', async () => {
+  const dir = `${TV}/The Office (US) (2005) {tvdb-73244}/Season 06`;
+  // e06 was renamed long ago from Plex's wrong title; only e05's new download is waiting.
+  const renamed = officeRow('n6::part6', 'x', [[6, 'The Lover']], 22, 2006, { file: `${dir}/The Office (US) (2005) - s06e06 - The Lover.mkv` });
+  const waiting = officeRow('n5::part5', 'office.s06e05.1080p.mkv', [[5, 'Mafia']], 22, 2005);
+  const h = harness();
+  await runPlan(fakeCtx(), { readDiscoverRows: () => [renamed, waiting], ...h.opts });
+  assert.equal(planOf('n5::part5').decision, 'rename', 'without the record there is nothing to contradict Plex');
+
+  h.opts.readMoves = () => [{ from: `${TV}/rel/The Office - S06E06 - Mafia.mkv`, to: renamed.detail.file, bytes: 2006 }];
+  await runPlan(fakeCtx(), { readDiscoverRows: () => [renamed, waiting], ...h.opts });
+  assert.equal(planOf('n5::part5').reason, 'season-on-hold');
+  assert.equal(planOf('n6::part6').decision, 'already-canonical', 'a file that is not about to move is not reported');
+});
+
+test('runPlan fails closed when TMDB cannot be read, without failing the run or sending a push', async () => {
+  const h = harness();
+  h.opts.fetchSeason = async () => {
+    throw new Error('TMDB HTTP 503 for /tv/2316/season/6');
+  };
+  await runPlan(fakeCtx(), { readDiscoverRows: () => [officeRow('t5::part5', 'The Office - S06E05 - Mafia.mkv', [[5, 'Mafia']], 22, 3005)], ...h.opts });
+  assert.equal(planOf('t5::part5').reason, 'catalogue-unavailable');
+  assert.equal(h.pushes.length, 0);
+});
+
+test('runPlan asks TMDB only about seasons with a rename waiting, and leaves healthy files alone', async () => {
+  const h = harness();
+  const movie = movieRow('idm::part1', '/volume1/Share/Movies/X.mkv');
+  await runPlan(fakeCtx(), { readDiscoverRows: () => [movie], ...h.opts });
+  assert.deepEqual(h.seasons, [], 'films are never looked up');
+  await runPlan(fakeCtx(), { readDiscoverRows: () => [officeRow('g5::part5', 'The Office - S06E05 - Mafia.mkv', [[5, 'Mafia']], 22, 4005)], ...h.opts });
+  assert.deepEqual(h.seasons, ['2316/6']);
+  assert.equal(planOf('g5::part5').decision, 'rename');
+});
+
+test('a limited run still checks against the whole show', async () => {
+  const h = harness();
+  await runPlan(fakeCtx((k) => k === 'L4::part4'), {
+    readDiscoverRows: () => [
+      officeRow('L4::part4', 'office.s06e04.1080p.mkv', [[4, 'Niagara']], 43, 5004),
+      officeRow('L6::part6', 'The Office - S06E06 - Mafia.mkv', [[6, 'The Lover']], 22, 5006),
+    ],
+    ...h.opts,
+  });
+  assert.equal(planOf('L4::part4').reason, 'season-on-hold', 'the neighbour outside the limit gives the season away');
+});
