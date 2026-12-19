@@ -41,7 +41,7 @@ default) fresh, so an edit takes effect without a daemon restart.
 
 | Property | Endpoint and body | Validation | Takes effect | Payload field |
 |---|---|---|---|---|
-| Schedule | `POST /api/workflows/:name/schedule { schedule }` (`updateWorkflowSchedule`) | Parsed with `new Cron(expr, { paused: true })`; invalid is 400. Blank clears it to `null`, which means manual only | At once: `rescheduleWorkflow(name, schedule)` re-registers the live cron | `schedule` |
+| Schedule | `POST /api/workflows/:name/schedule { schedule }` (`updateWorkflowSchedule`) | Parsed with `new Cron(expr, { paused: true })`; invalid is 400. A workflow that declares `expectedMinutes` must also stay inside the quiet hours, else 400 (`src/core/CLAUDE.md`). Blank clears it to `null`, which means manual only | At once: `rescheduleWorkflow(name, schedule)` re-registers the live cron | `schedule` |
 | Max concurrency | `POST /api/workflows/:name/concurrency { maxConcurrency }` (`updateWorkflowConcurrency`) | A positive integer, or `0` for unlimited; anything else is 400 | Next run | `effective_max_concurrency` (`0` signals unlimited, since `Infinity` cannot be serialised) |
 | Notifications | `POST /api/workflows/:name/notify { notifyEnabled }` (`updateWorkflowNotifyEnabled`) | A boolean, else 400. On or off only: there is no "only on failure" mode | Next run | `effective_notify_enabled` |
 

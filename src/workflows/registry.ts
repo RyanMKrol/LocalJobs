@@ -5,6 +5,8 @@ import { buildDag, DagError } from '../engine/dag.js';
 import { configureEngine } from '../engine/host.js';
 import { validateWorkflowContracts, workflowMode } from '../engine/ports.js';
 import { notifyWorkflow } from '../core/notifier.js';
+import { parseQuietHours, scheduleProblem } from '../core/quiet-hours.js';
+import { config } from '../config.js';
 import { registerService } from '../core/services.js';
 import type { JobDefinition, WorkflowDefinition, ServiceDefinition } from '../core/types.js';
 
@@ -269,6 +271,20 @@ export function afterProblems(workflowDefs: ReadonlyArray<{ name: string; after?
 // Only when nothing else is wrong: a workflow that failed to load above would
 // otherwise be reported a second time here as "not a known workflow".
 if (loadErrors.length === 0) for (const p of afterProblems(workflows)) loadErrors.push(p);
+
+// A workflow that says it runs for a long time must be scheduled inside the quiet
+// hours, so it can never be what blocks a daemon restart during the day.
+{
+  const quiet = parseQuietHours(config.quietHours);
+  if (!quiet) {
+    loadErrors.push(`LOCALJOBS_QUIET_HOURS is "${config.quietHours}", which is not a time window like "02:00-07:00"`);
+  } else {
+    for (const wf of workflows) {
+      const problem = scheduleProblem(wf, wf.schedule, quiet);
+      if (problem) loadErrors.push(problem);
+    }
+  }
+}
 
 for (const { job, workflows: owners } of sharedJobNames(workflows)) {
   loadErrors.push(`job "${job}" is a member of ${owners.length} workflows (${owners.join(', ')}); a job belongs to exactly one`);

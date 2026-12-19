@@ -157,7 +157,7 @@ which would publish it to the internet.
 Day to day:
 
 ```bash
-scripts/safe-restart.sh    # restart the daemon (refuses while a run is in flight)
+scripts/safe-restart.sh    # restart the daemon (refuses while a run is in flight, and says when it should finish)
 tail -f data/daemon.out.log
 ```
 

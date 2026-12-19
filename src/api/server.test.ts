@@ -278,6 +278,29 @@ await test('mutation guard: a loopback POST passes the guard (default isLoopback
     });
   });
 
+  // A workflow that declares a long run is held to the quiet hours (02:00-07:00 by
+  // default) when its schedule is edited, exactly as the registry holds its manifest.
+  const longWf: WorkflowDefinition = { name: 'sched-api-long-wf', schedule: '0 2 * * *', expectedMinutes: 120, jobs: [{ job: 'sched-api-job' }] };
+  syncWorkflow(longWf); workflows.push(longWf);
+
+  await test('schedule: a long workflow cannot be moved outside the quiet hours (400), but can move within them', async () => {
+    await withServer({}, async (base) => {
+      const post = (schedule: string) => fetch(`${base}/api/workflows/sched-api-long-wf/schedule`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule }),
+      });
+      const refused = await post('0 14 * * *');
+      assert.equal(refused.status, 400);
+      assert.match(((await refused.json()) as { error?: string }).error ?? '', /outside the quiet hours/);
+      assert.equal(getWorkflow('sched-api-long-wf')?.schedule, '0 2 * * *', 'the refused value is not persisted');
+
+      const allowed = await post('30 3 * * *');
+      assert.equal(allowed.status, 200);
+      assert.equal(getWorkflow('sched-api-long-wf')?.schedule, '30 3 * * *');
+    });
+  });
+
+  rescheduleWorkflow('sched-api-long-wf', null);
+  { const i = workflows.indexOf(longWf); if (i >= 0) workflows.splice(i, 1); }
   rescheduleWorkflow('sched-api-wf', null); // clear any live cron this test left registered
   { const i = jobs.indexOf(schedJob); if (i >= 0) jobs.splice(i, 1); }
   { const i = workflows.indexOf(schedWf); if (i >= 0) workflows.splice(i, 1); }

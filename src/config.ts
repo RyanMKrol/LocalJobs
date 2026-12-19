@@ -193,6 +193,14 @@ export const config = {
   /** …and always for each workflow's most recent N runs, however old. */
   logKeepRuns: Number(process.env.LOCALJOBS_LOG_KEEP_RUNS ?? 5),
 
+  /**
+   * The quiet hours, "HH:MM-HH:MM" in local time: the part of the night set aside
+   * for long workflows, when nobody is expected to restart the daemon. A workflow
+   * that declares `expectedMinutes` of 15 or more must be scheduled to start and
+   * finish inside them (see `src/core/quiet-hours.ts`).
+   */
+  quietHours: process.env.LOCALJOBS_QUIET_HOURS ?? '02:00-07:00',
+
   /** Absolute path to the child job-runner entrypoint. */
   runJobScript: resolve(__dirname, 'runJob.ts'),
 };

@@ -31,9 +31,13 @@ const workflow: WorkflowDefinition = {
   description:
     'Resolves each show/movie\'s true original language via TMDB and applies the correct default audio/' +
     'subtitle track selection per file via Plex\'s own API — fully unattended (a Plex Butler backup + a ' +
-    'per-file undo log stand in for manual review). Each file is processed exactly once, ever. Daily.',
+    'per-file undo log stand in for manual review). Each file is processed exactly once, ever. Daily at 02:00.',
   idempotencyNote: 'Each individual file in your Plex library is tracked and processed through discovery, language lookup, evaluation, and (if needed) the actual audio/subtitle change exactly ONCE, ever — once a file has been evaluated or changed it is never automatically re-checked again, even if something about it changes later; a stuck or already-applied file must be manually reset from the dashboard to be reprocessed.',
-  schedule: '0 1 * * *',
+  // 02:00, the start of the quiet hours: a run walks the whole library and takes about
+  // 105 minutes (the slowest on record took 124), and the daemon cannot be restarted
+  // while it does. `expectedMinutes` is what makes the registry hold it to the quiet hours.
+  schedule: '0 2 * * *',
+  expectedMinutes: 125,
   jobs: [
     { job: 'plex-language-discover' },
     { job: 'plex-language-resolve', dependsOn: ['plex-language-discover'] },

@@ -12,6 +12,7 @@ workflow.
 | `services.ts` | `callService`, the shared rate-limit and quota middleware (rules in `src/services/CLAUDE.md`) |
 | `notifier.ts` | Run alerts: ntfy push plus a macOS notification |
 | `scheduler.ts` | croner triggers for scheduled workflows |
+| `quiet-hours.ts` | The rule that a long workflow is scheduled inside the quiet hours |
 | `recommender/` | The stages the film and TV recommender workflows share (see `src/workflows/movies/CLAUDE.md` and `tv-recs/CLAUDE.md`) |
 | `dates.ts` | Date helpers |
 | `types.ts` | Re-exports the engine's types and defines `ServiceDefinition` |
@@ -97,3 +98,21 @@ profile path.
   cron after an edit, with no restart.
 - `enabled` is checked when the cron fires.
 - It runs in-process, so nothing fires while the Mac sleeps.
+
+## Quiet hours (`quiet-hours.ts`)
+
+The daemon cannot be restarted safely while a run is in flight, so a long run blocks every deploy
+for as long as it lasts. The quiet hours (`LOCALJOBS_QUIET_HOURS`, default `02:00-07:00`, local
+time) are the part of the night set aside for long runs.
+
+- A workflow that takes a quarter of an hour or more declares `expectedMinutes` on its manifest.
+  Every scheduled start of such a workflow must fall inside the quiet hours with that many minutes
+  left before they end (`scheduleProblem`). A short workflow, or one with no schedule, is not
+  restricted.
+- The registry checks each manifest at load, and a breach stops the daemon like any other broken
+  definition. The schedule endpoint checks a dashboard edit and answers 400.
+- Nothing measures a run to see whether its workflow should have declared `expectedMinutes`. When
+  a run that blocks a restart turns out to be long, `scripts/safe-restart.sh` says how long that
+  workflow usually takes; that is the cue to declare it and move it.
+- A manual run can start at any time. The rule is only about schedules.
+- `plex-language-fix` is the only workflow that declares it today (125 minutes, at 02:00).

@@ -10,6 +10,7 @@ import { OVERALL, artifactItems, latestProductArtifacts, productStages, stageIo,
 import type { GateResult, RunRow } from '../core/types.js';
 import { runWorkflow, cancelWorkflowRun, workflowRunInProgress, isWorkflowStarting, effectiveWorkflowConcurrency, DEFAULT_WORKFLOW_CONCURRENCY, effectiveWorkflowNotifyEnabled } from '../engine/workflow-executor.js';
 import { nextWorkflowRun, rescheduleWorkflow } from '../core/scheduler.js';
+import { parseQuietHours, scheduleProblem } from '../core/quiet-hours.js';
 import { getServiceDef } from '../core/services.js';
 import { Cron } from 'croner';
 import { getJobDefinition, getWorkflowDefinition } from '../workflows/registry.js';
@@ -1429,6 +1430,13 @@ const routes: Route[] = [
         } catch (e) {
           return json(res, 400, { error: `invalid cron expression: ${e instanceof Error ? e.message : String(e)}` });
         }
+        // A workflow that declares a long run must stay inside the quiet hours (the
+        // registry holds the manifest to the same rule), so an edit cannot put it
+        // where it would block daemon restarts during the day.
+        const def = getWorkflowDefinition(name);
+        const quiet = parseQuietHours(config.quietHours);
+        const problem = def && quiet ? scheduleProblem(def, schedule, quiet) : null;
+        if (problem) return json(res, 400, { error: problem });
       }
       updateWorkflowSchedule(name, schedule);
       rescheduleWorkflow(name, schedule);

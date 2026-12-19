@@ -268,6 +268,14 @@ export interface WorkflowDefinition {
    * `LOCALJOBS_AFTER_MAX_WAIT_MS` it stops waiting and starts anyway.
    */
   after?: string[];
+  /**
+   * How long a normal run takes, in minutes. Declare it for a workflow that runs
+   * for a quarter of an hour or more: the application then insists its schedule
+   * starts and finishes inside the quiet hours (`src/core/quiet-hours.ts`), so a
+   * long run never blocks a daemon restart during the day. Omit for a short
+   * workflow. The engine itself does not read it.
+   */
+  expectedMinutes?: number;
   /** Re-run the whole pass in cycles until no retryable work remains. Default false. */
   repeatUntilStable?: boolean;
   /** Max cycles when repeatUntilStable. Default 1. */

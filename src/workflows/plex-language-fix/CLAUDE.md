@@ -35,7 +35,11 @@ Each output is the ledger of the stage's own job name. The engine commits it whe
 stages do not call `ctx.input()`: they read the upstream rows themselves through
 `stages/ledger.ts`. Declaring the inputs is what puts the checks in front of each stage.
 
-Schedule: daily at 01:00 (`0 1 * * *`). Discover has a three-hour timeout (see below); resolve,
+Schedule: daily at 02:00 (`0 2 * * *`), the start of the quiet hours. A run takes about 105
+minutes whether or not there is anything to change, and the daemon cannot be restarted while it
+does, so the manifest declares `expectedMinutes: 125` and the registry refuses a schedule that
+would put it outside the quiet hours (`src/core/CLAUDE.md`). It was at 01:00 until December 2026.
+Discover has a three-hour timeout (see below); resolve,
 evaluate and apply have one hour each. Every stage has 3 retries.
 
 - **`plex-language-discover`** (read-only, the DAG's ROOT; it declares `inputKeys()` with

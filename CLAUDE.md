@@ -119,8 +119,9 @@ Three things that catch people out:
   only at a green commit.
 - **A script run from a worktree opens that worktree's own, empty database.** Anything meant to
   look at or change the live `data/jobs.db` must be run from the main checkout.
-- **A limited run of `plex-language-fix` walks the whole Plex library before it starts** (about
-  100 minutes), and the daemon cannot be restarted while it does. Do not start one casually.
+- **Any run of `plex-language-fix` walks the whole Plex library** (about 105 minutes), and the
+  daemon cannot be restarted while it does. Its schedule is held inside the quiet hours for that
+  reason. Do not start one by hand casually.
 
 Open as of 2026-11-13 (delete a line when it is dealt with):
 
@@ -158,7 +159,7 @@ The repo ships 22 worked-example workflows under `src/workflows/`. Each one's fu
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Daily production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |
-| plex-language-fix | `plex-language-fix/` | Daily: finds each title's original language and applies audio and subtitle defaults through Plex's API, once per file, with an undo log |
+| plex-language-fix | `plex-language-fix/` | Daily at 02:00: finds each title's original language and applies audio and subtitle defaults through Plex's API, once per file, with an undo log |
 | plex-profiles | `plex-profiles/` | Weekly markdown profile per Plex title, from the Plex API, no LLM |
 | overrides-audit | `overrides-audit/` | Weekly report of dashboard overrides that are two or more weeks old |
 | plex-rename | `plex-rename/` | Daily canonical renamer; report-only until `PLEX_RENAME_APPLY_ENABLED=1` |
@@ -292,7 +293,7 @@ One line per path. The area docs describe each in detail.
 
 | Path | Responsibility |
 |---|---|
-| `src/config.ts` | Env-driven config (ports, bind host, CORS, auth token, db path, ntfy, Chrome profile dir) and the test guards `resolveDbPath` / `resolveWorkflowDataDir` |
+| `src/config.ts` | Env-driven config (ports, bind host, CORS, auth token, db path, ntfy, Chrome profile dir, retention, quiet hours) and the test guards `resolveDbPath` / `resolveWorkflowDataDir` |
 | `src/daemon.ts` | Long-lived entrypoint: sync jobs and workflows, reap orphans, start scheduler, API and the retention sweep |
 | `src/runJob.ts` | Child entrypoint: run one job, emit NDJSON |
 | `src/engine/` | Everything that runs a workflow. Public surface: `index.ts`. See `src/engine/CLAUDE.md` |
@@ -302,7 +303,7 @@ One line per path. The area docs describe each in detail.
 | `src/engine/items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | `eachItem` and `snapshotLedger`; save-then-mark; atomic JSON and file helpers; file and directory fingerprints |
 | `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trim of old per-run detail (90 days) and log lines (six weeks); fault injection |
 | `src/engine/scenarios/`, `src/engine/testing/` | Fixture workflows run end to end, and the test harness |
-| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `notifier.ts`, `scheduler.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
+| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
 | `src/db/schema.sql`, `src/db/index.ts` | The fresh-database schema; the connection and migrations |
 | `src/db/store.ts`, `src/db/store/` | A barrel, and every query split by domain. See `src/db/CLAUDE.md` |
 | `src/api/server.ts` | The HTTP API: a `routes` table matched by `matchRoute`. See `src/api/CLAUDE.md` |
@@ -364,8 +365,9 @@ Every job belongs to a workflow. A lone job is a one-stage workflow with its own
    ```
    Optional manifest fields: `category` (its group on the workflows page: `second-brain`,
    `recommendations` or `regular-maintenance`), `idempotencyNote`, `maxConcurrency`,
-   `notifyEnabled`, `after`, and `repeatUntilStable` with `maxCycles` / `cycleSleepMs` /
-   `minAttempts`.
+   `notifyEnabled`, `after`, `expectedMinutes` (required in practice for a workflow that runs
+   for 15 minutes or more: see "Quiet hours" below), and `repeatUntilStable` with `maxCycles` /
+   `cycleSleepMs` / `minAttempts`.
 3. That is all the wiring. Jobs, workflows and services are discovered by filename
    (`*.job.ts`, `*.workflow.ts`, `*.service.ts`), recursively. There is no registry to edit.
 4. Route the workflow's data dir through `resolveWorkflowDataDir` in its `config.ts`, write its
@@ -416,6 +418,11 @@ Code:
   clear the flag. `overrides-audit` reports the stale ones. (`src/api/CLAUDE.md`)
 - **Every mutating API endpoint is a `POST` behind the loopback / token guard** and validates its
   body. (`src/api/CLAUDE.md`)
+- **Quiet hours: a long workflow runs at night.** A workflow that takes 15 minutes or more
+  declares `expectedMinutes`, and its schedule must then start and finish inside
+  `LOCALJOBS_QUIET_HOURS` (default `02:00-07:00`), so a long run never blocks a daemon restart
+  during the day. The registry and the schedule endpoint both refuse a breach.
+  (`src/core/CLAUDE.md`)
 
 Checks:
 
@@ -437,8 +444,10 @@ serves a prebuilt bundle.
 
 - **`src/` (daemon or jobs):** restart the daemon with **`scripts/safe-restart.sh`**, never a bare
   `launchctl kickstart`. A restart hard-kills any in-flight workflow run, which has interrupted
-  three real runs. The script refuses while any run is `running` (exit 1, listing them) and takes
-  `--force` when killing the run is the intent.
+  three real runs. The script refuses while any run is `running` (exit 1, listing them with how
+  long each usually takes and when it should finish) and takes `--force` when killing the run is
+  the intent. Long workflows are confined to the quiet hours, so outside 02:00 to 07:00 a refusal
+  should clear within a few minutes.
 - **`dashboard/` (UI):** rebuild and restart it:
   `npm --prefix dashboard run build && launchctl kickstart -k gui/$(id -u)/com.ryankrol.localjobs-dashboard`.
   It is a read-only client, so it needs no guard.
