@@ -33,6 +33,27 @@ Do multi-file engine work in a git worktree and fast-forward `main` only at a gr
 restart. A child process compiles and runs whatever is on disk when it spawns, and one spawns
 every hour.
 
+## Files
+
+| File | Responsibility |
+|---|---|
+| `index.ts` | The public surface: what workflows import |
+| `types.ts` | The engine's types (jobs, workflows, runs, gate results) |
+| `host.ts` | `configureEngine` / `EngineHost`: how the application supplies its jobs and receives settled runs |
+| `ports.ts` | The stage contract: `ArtifactType` and its constructors, `defineStage`, `StageContext`, and the pure binding and validation (`bindWorkflowPorts`, `validateWorkflowContracts`, `portGates`, `workflowMode`). No database, and no I/O beyond an artifact's own `read` |
+| `stage-runtime.ts` | Child side of ports: builds a stage's context (`ctx.run` / `input` / `inputs` / `output`), records what it commits, and runs the end-of-run sweep |
+| `resolve-inputs.ts` | Daemon side of ports: `resolveInput` and `uncommittedOutputs` |
+| `dag.ts` | Build and validate topological order, cycle detection, `executeDag` (honours an `AbortSignal`), the `Gate` type, `gateFailurePrefix`, `classifyGates` |
+| `workflow-executor.ts` | Orchestrates a workflow run: stages in DAG order, gates, `after` waits, resume, retries, cycling, the active-run registry and `cancelWorkflowRun()`, the one-active-run guard |
+| `executor.ts` | Spawns one child, parses its events, enforces timeout, retries and overlap prevention, and kills it on cancel |
+| `child-main.ts`, `protocol.ts` | The body of the child process; `ENGINE_PROTOCOL`, the child-protocol version |
+| `resume.ts` | `planResume`: which stages of an earlier run can be reused, and why each of the others runs again |
+| `reporting.ts` | A stage's (or the whole workflow's) Inputs & Outputs for one run, from what the engine recorded: `stageIo`, `artifactItems`, `latestProductArtifacts` |
+| `items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | The item loop and snapshot ledger; save-then-mark; atomic file helpers; SHA-256 of a file and a listing fingerprint for a directory |
+| `retention.ts`, `faults.ts` | The daily trim of old per-run detail; fault injection for a real run |
+| `testing/` | `context.ts`, `fixture-host.ts`, `fixture-runner.ts`, `scenario.ts` |
+| `scenarios/` | Fixture workflows and the tests that run them end to end |
+
 ## Processes
 
 - The daemon is the only long-lived process. Each stage attempt runs in its own child, spawned
@@ -223,9 +244,11 @@ unfindable input (a perfume with no Fragrantica page) made every scheduled run b
 - The engine can still run a stage with no ports at all. Its own tests use that to exercise
   scheduling, retries and cancelling without data flow. The registry refuses a real workflow built
   that way.
-- `reporting.ts` keeps a frozen mapping (`legacyRow`, `legacyStageIo`) so the pages of runs
-  recorded before the 2026-11 ports migration still render. The older `produces` / `consumes`
-  contracts are deleted.
+- `reporting.ts` keeps a frozen mapping (`legacyRow`, `legacyStageIo`, over `stageIoLists` in the
+  store) so the pages of runs recorded before the 2026-11 ports migration still render. The older
+  `produces` / `consumes` contracts are deleted.
+- The rules that bind inputs to outputs are checked at load by `validateWorkflowContracts`, which
+  the registry runs.
 
 ## Helpers stages use
 

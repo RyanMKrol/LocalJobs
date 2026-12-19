@@ -226,10 +226,11 @@ want).
   decision", so the item is treated as brand new and can be notified again in a later digest. That
   is intended.
 
-Ledger names in use: `movie-gaps-notify` (franchise gaps), `movie-recs` and the TV equivalent
-(keyed by the recommended title's TMDB id; a `success` row there is also the never-recommend-again
-log), and the missing-seasons notify job (keyed `<tmdbId>::S<n>`). All of it is manual: nothing
-auto-ignores. Reuse this shape for any audit workflow that needs the owner to silence a finding.
+Ledger names in use: `movie-gaps-notify` (franchise gaps, `MOVIE_GAPS_JOB` with `gapKey(id)`),
+`movie-recs` and the TV equivalent (keyed by the recommended title's TMDB id; a `success` row
+there is also the never-recommend-again log, and the merge filters on `isWorkItemDone`), and the
+missing-seasons notify job (`PLEX_SEASONS_JOB`, keyed `<tmdbId>::S<n>` through
+`pairKey(tmdbId, season)`). All of it is manual: nothing auto-ignores. Reuse this shape for any audit workflow that needs the owner to silence a finding.
 
 ## Retention
 
@@ -260,11 +261,24 @@ under SQLite's 999-variable limit. It keeps the definition tables (`workflows`, 
 `workflow_jobs`), every user-owned setting and override, and `service_usage` (lifetime call counts
 are never erased). The file side of the reset is in `src/api/CLAUDE.md`.
 
+## Manual scripts that change the database
+
+All are run by hand from the main checkout, never scheduled, and safe to re-run. The Plex repair
+and undo scripts are documented in their own workflows' `CLAUDE.md`.
+
+| Script | What it does |
+|---|---|
+| `scripts/backfill-service-usage.ts` | Tops up `service_usage` from historical `job_usage` when a job moves onto a service |
+| `scripts/backfill-fix-stale-output-paths.ts` | The one-time repair of absolute output paths frozen by the 2026-07 folder rename |
+| `scripts/cleanup-legacy-display-rows.ts` | Deletes the whole ledger of each listed job whose rows existed only to be displayed and whose stage now declares its output. Dry-run by default, `--apply` to delete. Add a job to its list when you remove such a ledger |
+| `scripts/cleanup-listens-spotify.ts` | Removes the rows of the retired `listens-*` workflows and the `spotify` service |
+| `scripts/reset-stock-sector-lookup-null-successes.ts` | Clears `stock-sector-lookup` rows wrongly recorded as `success` with a null industry, so they are resolved again |
+
 ## User-owned columns on `workflows`
 
 `enabled`, plus the overridable properties, each with an `_overridden` flag and an
 `_overridden_at` timestamp: `schedule`, `max_concurrency`, `notify_enabled`. `syncWorkflow`'s
-upsert keeps an overridden value and refreshes the rest from the manifest, for example
+upsert (`upsertWorkflowStmt`) keeps an overridden value and refreshes the rest from the manifest, for example
 `schedule = CASE WHEN schedule_overridden = 1 THEN schedule ELSE excluded.schedule END`.
 `certified` is a plain flag with no override column, and the upsert never mentions it. `category`
 and `description` always refresh from the manifest. Services have the same arrangement for their

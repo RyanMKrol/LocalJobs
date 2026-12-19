@@ -118,7 +118,9 @@ dedicated manager to that set.
 
 "Ignore all" on a collection or a show ignores the item keys surfaced right now, after a confirm.
 A new key that appears in a later run (a fourth film in the collection, a new missing season)
-surfaces fresh. Never persist a collection-level "ignored" flag. Each manager's ignored table has
+surfaces fresh. Never persist a collection-level "ignored" flag. The client helpers are
+`api.ignoreMovieGapBulk(tmdbIds)` and `api.missingSeasonsIgnoreBulk(items)` in `app/lib/api.ts`.
+Each manager's ignored table has
 a per-row "Un-ignore" button; an un-ignored item reappears on the next 5 second poll.
 
 ### Empty states
