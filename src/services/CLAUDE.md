@@ -1,5 +1,93 @@
 # CLAUDE.md — src/services/
 
+## Services are a daemon-wide concern
+
+A service is an external dependency called from more than one job (Gemini, Google Places,
+Fragrantica, the Claude CLI). Its rate limit and quota are coordinated globally by service name,
+through the SQLite `service_usage` meter, so a service is not owned by any one workflow.
+
+- Each service is `src/services/<name>.service.ts`, default-exporting a `ServiceDefinition`. The
+  registry discovers it by filename. It also still scans `src/workflows/`, so a private job may
+  colocate a service it owns.
+- Each is self-contained: it owns its limits, reads them from env with sensible defaults, and
+  imports nothing from any workflow's `config.ts`.
+- The `daily = monthly / 30` spend-cap rule for paid, daily-scheduled services lives here
+  (`DAILY_SPEND_DIVISOR` and `dailyFromMonthly` in `lib.ts`), not in a workflow config.
+
+## Calling a service: `callService`
+
+Jobs call the API through `callService(name, fn)` from `src/core/services.ts`. It coordinates
+rate limits and quotas across all job processes and is the sole spend governor for those calls.
+
+- A hit day or month quota throws `QuotaExceededError`. The caller catches it to stop the run
+  gracefully; the item is left un-done and the next run resumes.
+- The service quota is the single source of truth. A job must not also stack a per-job
+  `job_usage` cap on calls that already go through a service: it shadows the soft stop and
+  double-meters. The places paid jobs (`places-enrich` through `google-places`, `enrich-with-llm`
+  through `gemini`) govern spend purely by their service quota. The per-job meter is for a call
+  that is not routed through a service.
+- Concurrency does not loosen this. The meter is shared across processes, so limits hold however
+  many stages run at once.
+- When moving an existing job onto a service, top up `service_usage` from its historical
+  `job_usage` once with `scripts/backfill-service-usage.ts`, so the month's count carries over.
+
+`gemini.service.ts` and `fragrantica.service.ts` are the worked examples.
+
+### A graceful stop is for a ceiling that heals
+
+Stopping gracefully on an upstream 429 or `RESOURCE_EXHAUSTED` is right for a rate limit or a
+daily quota window: both heal unattended. It is wrong for a drained prepay balance, a revoked key
+or a suspended account, none of which ever heal. Google returns both through the same door (HTTP
+429 plus `RESOURCE_EXHAUSTED`), with only the human-readable message telling "slow down" from
+"your prepayment credits are depleted".
+
+So any stage that soft-stops on a provider error must call `isPermanentProviderFailure(err)`
+(`src/core/services.ts`) first and `throw` when it matches. A permanent failure has to fail the
+run loudly, so the push is an error at high priority and names the cause. The places
+`enrich-with-llm` stage once folded "credits depleted" into its rate-limit regex and soft-stopped
+every night for 18 nights, reporting success while a 514-item backlog sat untouched.
+
+The predicate matches phrases an operator can act on (depleted credits, insufficient funds,
+billing disabled, invalid or revoked key, suspended account). It does not match the bare word
+"billing", because Google puts a billing docs URL in ordinary quota messages.
+
+## Limits are seeded by code and editable from the dashboard
+
+`ratePerMinute`, `dailyCap` and `monthlyCap` from the definition seed the `services` row on sync.
+The Integrations page can edit them (`POST /api/services/:name/limits`, `updateServiceLimits`).
+An edit sets `limits_overridden = 1`, and from then on a code sync keeps the owner's values while
+`description` and `paid` still refresh. `callService` enforces the effective limit
+(`effectiveLimits` in `core/services.ts`: the override when set, else the code default), so an
+edit applies to the next call. `minIntervalMs` and `maxJitterMs` are code-only.
+
+An override is provisional. Once it has been stable for two weeks, fold it into the definition
+and clear the flag (see `src/api/CLAUDE.md`).
+
+## Consumers
+
+`callService` upserts a `service_consumers` row (service, job, `last_used`) each time a job calls
+a service. The job name comes from `process.argv[2]`, which the child entrypoint always receives.
+`GET /api/services/:name/consumers` returns them grouped by workflow for the Integrations page.
+
+## Category
+
+A service's `category` is a grouping label for the Integrations page, owned by the definition:
+`syncService` refreshes it on every sync and there is no override or edit endpoint. Values in
+use: `api` (most services), `cli-tool` (`claude-cli`, `vercel`), `website-scrape`
+(`fragrantica`), `local` (`fs`). A definition with none is `uncategorized`.
+
+## Shared helpers in this folder
+
+- `lib.ts`: `defineService()`, `envInt()`, and the spend-cap math.
+- `claude.ts`: the Claude Code CLI helper (`runClaude`, `extractJsonObject`). It gates every call
+  through the `claude-cli` service and reads `LOCALJOBS_CLAUDE_BIN` / `LOCALJOBS_CLAUDE_TIMEOUT_MS`
+  from env. Also `runClaudeWithRepoAccess` (the CLI with read-only access to one checked-out repo,
+  used by `projects-sync`) and `salvageFrontmatterMarkdown` / `unfenceMarkdown` (clean a reply
+  that came back fenced or prefixed with commentary). Every Claude-calling workflow uses it.
+- `openfigi.service.ts`: free, read-only ISIN to ticker resolution through Bloomberg's OpenFIGI
+  mapping API (https://www.openfigi.com/api/documentation). `OPENFIGI_API_KEY` is optional and
+  raises the free-tier rate limit.
+
 ## Authoring a service — use `defineService()`, not a hand-rolled object (T569)
 
 Every `*.service.ts` in this directory builds its exported `ServiceDefinition` via
