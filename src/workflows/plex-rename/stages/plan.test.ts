@@ -145,20 +145,14 @@ function officeRow(key: string, name: string, episodes: [number, string][], minu
 }
 
 function harness() {
-  const pushes: string[] = [];
   const seasons: string[] = [];
   return {
-    pushes,
     seasons,
     opts: {
       readMoves: () => [] as { from: string; to: string; bytes: number }[],
       fetchSeason: async (id: number, season: number) => {
         seasons.push(`${id}/${season}`);
         return S6.map(([episode, title, minutes]) => ({ season, episode, title, minutes }));
-      },
-      push: async (_title: string, body: string) => {
-        pushes.push(body);
-        return { ok: true };
       },
     },
   };
@@ -169,17 +163,12 @@ const SHIFTED = () => [
   officeRow('o6::part6', 'The Office - S06E06 - Mafia (1080p).mkv', [[6, 'The Lover']], 22, 1006),
 ];
 
-test('runPlan holds a shifted season instead of renaming it, and says so once', async () => {
+test('runPlan holds a shifted season instead of renaming it', async () => {
   const h = harness();
   await runPlan(fakeCtx(), { readDiscoverRows: SHIFTED, ...h.opts });
   assert.equal(planOf('o4::part4').reason, 'episode-count');
   assert.equal(planOf('o6::part6').reason, 'wrong-episode');
   assert.equal(planOf('o6::part6').to, undefined, 'a held file carries no target, so verify and apply never see it');
-  assert.equal(h.pushes.length, 1);
-  assert.match(h.pushes[0], /The Office \(US\) season 6: 2 file/);
-
-  await runPlan(fakeCtx(), { readDiscoverRows: SHIFTED, ...h.opts });
-  assert.equal(h.pushes.length, 1, 'the next run holds the same files without a second push');
 });
 
 test('runPlan judges a renamed neighbour by its ORIGINAL name, which its current name hides', async () => {
@@ -197,14 +186,13 @@ test('runPlan judges a renamed neighbour by its ORIGINAL name, which its current
   assert.equal(planOf('n6::part6').decision, 'already-canonical', 'a file that is not about to move is not reported');
 });
 
-test('runPlan fails closed when TMDB cannot be read, without failing the run or sending a push', async () => {
+test('runPlan fails closed when TMDB cannot be read, without failing the run', async () => {
   const h = harness();
   h.opts.fetchSeason = async () => {
     throw new Error('TMDB HTTP 503 for /tv/2316/season/6');
   };
   await runPlan(fakeCtx(), { readDiscoverRows: () => [officeRow('t5::part5', 'The Office - S06E05 - Mafia.mkv', [[5, 'Mafia']], 22, 3005)], ...h.opts });
   assert.equal(planOf('t5::part5').reason, 'catalogue-unavailable');
-  assert.equal(h.pushes.length, 0);
 });
 
 test('runPlan asks TMDB only about seasons with a rename waiting, and leaves healthy files alone', async () => {
@@ -227,4 +215,23 @@ test('a limited run still checks against the whole show', async () => {
     ...h.opts,
   });
   assert.equal(planOf('L4::part4').reason, 'season-on-hold', 'the neighbour outside the limit gives the season away');
+});
+
+test('a show already filed under a doubled year keeps it, a new show does not get one', async () => {
+  const show = (ratingKey: string, title: string, year: number) => ({ ratingKey, title, year, tvdbId: 1, tmdbId: undefined });
+  const h = harness();
+  const ep = (key: string, file: string, s: ReturnType<typeof show>, episode: number) =>
+    officeRow(key, 'x', [[episode, 'Pilot']], 22, 100 + episode, { file, show: s, episodes: [{ ratingKey: key, season: 1, episode, title: 'Pilot' }] });
+  const archer = show('arch', 'Archer (2009)', 2009);
+  await runPlan(fakeCtx(), {
+    readDiscoverRows: () => [
+      ep('y1::part1', `${TV}/Archer (2009) (2009) {tvdb-1}/Season 01/Archer (2009) (2009) - s01e01 - Pilot.mkv`, archer, 1),
+      ep('y2::part2', `${TV}/rel/archer.s01e02.mkv`, archer, 2),
+      ep('y3::part3', `${TV}/rel/newsroom.s01e03.mkv`, show('news', 'The Newsroom (2012)', 2012), 3),
+    ],
+    ...h.opts,
+  });
+  assert.equal(planOf('y1::part1').decision, 'already-canonical', 'nothing is renamed only for this');
+  assert.match(planOf('y2::part2').to!, /\/Archer \(2009\) \(2009\) \{tvdb-1\}\//, 'next to its other episodes, not in a second folder');
+  assert.match(planOf('y3::part3').to!, /\/The Newsroom \(2012\) \{tvdb-1\}\/Season 01\/The Newsroom \(2012\) - s01e03 - Pilot\.mkv$/);
 });

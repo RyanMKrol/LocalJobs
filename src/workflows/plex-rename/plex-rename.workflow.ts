@@ -33,7 +33,7 @@ const workflow: WorkflowDefinition = {
     'movie and TV episode file, using Plex\'s own matches as truth: "Title (Year) {tmdb-N}" folders, ' +
     '"Show (Year) {tvdb-N}/Season NN" trees, and a .plexmatch per show — so the library re-matches ' +
     'deterministically if the Plex database is ever lost. An episode is only renamed when its original name and ' +
-    'length agree with the episode Plex shows it as; doubtful ones are held and reported. Daily; report-only until apply is enabled.',
+    'length agree with the episode Plex shows it as; doubtful ones are left alone for plex-episode-check. Daily; report-only until apply is enabled.',
   idempotencyNote:
     'Discover, plan, and verify are snapshots recomputed fresh every run — a file\'s rename DECISION always ' +
     'reflects the current library state, and a renamed file converges to "already canonical" automatically. ' +

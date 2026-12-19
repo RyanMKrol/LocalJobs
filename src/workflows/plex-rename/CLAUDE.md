@@ -202,6 +202,9 @@ run is retried and reported instead of planning from a partial picture of the li
 - **Numbering:** names come from Plex's OWN parentIndex/index, which this library takes from TMDB.
   The `{tvdb-N}` in a folder name only identifies the show. The engine cannot tell that Plex has
   the wrong episode. `identity.ts` does that.
+- **A year Plex already put in the title is not added again** ("The Newsroom (2012)"). About 800 files
+  named before 2026-12 sit in folders with the year twice. Those shows keep it, new episodes
+  included, because a second folder for the same show would be worse (`keepDoubledYear`).
 - **Multi-episode files** carry every title (`s06e04-e05 - Niagara (1) & Niagara (2)`), falling
   back to the first title, then none, when the name is too long. Files named before 2026-12 carry
   only the first title. That still counts as canonical, so they are not renamed again.
@@ -243,14 +246,15 @@ that show's files. Evidence: the file's original name, its running time, and TMD
 
 | Reason | Meaning | Who sorts it out |
 |---|---|---|
-| `wrong-episode` | the original title belongs to a different episode | fix the numbers by hand |
-| `episode-count` | the file covers more or fewer episodes than Plex gives it | fix the numbers by hand |
+| `wrong-episode` | the original title belongs to a different episode | plex-episode-check, or by hand |
+| `episode-count` | the file covers more or fewer episodes than Plex gives it | plex-episode-check, or by hand |
 | `season-on-hold` | another file in the season is wrong, so this one may have moved too | clears with the season |
 | `plex-out-of-date` | TMDB has a newer title, or the name already matches TMDB | refresh the show in Plex |
 | `unmatched-episode` | Plex has no real match, its title comes from the file name | clears when Plex matches it |
 | `catalogue-unavailable` | TMDB could not be reached | next run retries |
 
-The first four go out in one notification per run, only when newly held. Design rules:
+This workflow only holds and logs. `plex-episode-check` runs the same check over the whole library
+once a week, corrects the seasons it can be certain about, and sends the one notification. Design rules:
 
 - **Doubt means hold, never guess.** The check never proposes a different number.
 - **No title in the original name is not doubt.** Most anime releases have only a number. Those are
@@ -513,7 +517,7 @@ exact-string by default; pass `{ caseInsensitive: true }` to make it fold case l
 SMB shares, which is the only way a case-only rename test can fail on broken code. `naming.test.ts` is the
 table-driven engine suite (real-library-shaped cases: anime brackets, Steins;Gate, loose movies,
 date-based shows, specials, e100, collisions). Stage tests cover: snapshot re-marking (discover),
-decision recomputation + collision downgrades + identity holds and their notification (plan), every verify ineligibility reason including
+decision recomputation + collision downgrades + identity holds (plan), every verify ineligibility reason including
 the mount-missing vs file-missing distinction and all three `.plexmatch` outcomes,
 `move.test.ts`'s hook-before-effect ordering + checksum-mismatch + caseOnly ordering,
 `journal.test.ts`'s torn-tail tolerance + unresolved classification, `apply.test.ts`'s rehearsal

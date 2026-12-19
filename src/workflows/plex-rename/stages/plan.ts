@@ -1,13 +1,13 @@
-import { push } from '../../../core/notifier.js';
 import type { JobContext } from '../../../core/types.js';
-import { getWorkItem, markWorkItem, pruneSnapshotRows } from '../../../db/store.js';
+import { markWorkItem, pruneSnapshotRows } from '../../../db/store.js';
 import { fetchCatalogueSeason, type SeasonFetcher } from '../catalogue.js';
 import { plexRenameConfig } from '../config.js';
-import { checkShowIdentity, HOLDS_TO_REPORT, type CatalogueEpisode, type Hold, type IdentityFile } from '../identity.js';
+import { checkShowIdentity, type CatalogueEpisode, type Hold, type IdentityFile } from '../identity.js';
 import {
   chooseShowHomeRoots,
   decideRename,
   finalizePlan,
+  inDoubledYearFolder,
   pathKey,
   posixBasename,
   type LibraryRoot,
@@ -21,8 +21,6 @@ import { ledgerSuccessRows } from './ledger.js';
 export const JOB_NAME = 'plex-rename-plan';
 export const DISCOVER_JOB = 'plex-rename-discover';
 export const APPLY_JOB = 'plex-rename-apply';
-/** Shows named in one push; the rest are counted. */
-const PUSH_SEASONS = 8;
 
 /** Injectable seams for tests. */
 export interface PlanOverrides {
@@ -31,10 +29,10 @@ export interface PlanOverrides {
   /** Every recorded move, oldest first (the permanent record, then the apply ledger). */
   readMoves?: () => MoveRecord[];
   fetchSeason?: SeasonFetcher;
-  push?: typeof push;
 }
 
-function recordedMoves(): MoveRecord[] {
+/** Every rename this workflow has made. */
+export function recordedMoves(): MoveRecord[] {
   const ledger = ledgerSuccessRows(APPLY_JOB)
     .map((r) => r.detail as ApplyDetail)
     .filter((d) => d?.from && d.to && d.bytes)
@@ -111,38 +109,6 @@ async function holdDoubtfulRenames(
   });
 }
 
-/** Was this file already held for a reason worth a push on the previous run? Then it has been announced. */
-function wasReportedBefore(key: string): boolean {
-  const prior = getWorkItem(JOB_NAME, key)?.detail;
-  if (!prior) return false;
-  try {
-    return HOLDS_TO_REPORT.has((JSON.parse(prior) as PlanDetail).reason ?? '');
-  } catch {
-    return false;
-  }
-}
-
-/** One push for what is newly held: seasons, not files, because that is how these get fixed. */
-async function reportNewHolds(ctx: JobContext, held: { d: DiscoverDetail; detail: PlanDetail }[], pushFn: typeof push): Promise<void> {
-  if (held.length === 0) return;
-  const seasons = new Map<string, { files: number; why: string }>();
-  for (const { d, detail } of held) {
-    const at = `${d.show?.title ?? d.name} season ${d.episodes?.[0]?.season ?? '?'}`;
-    const s = seasons.get(at) ?? { files: 0, why: '' };
-    s.files++;
-    if (!s.why && detail.reason !== 'season-on-hold') s.why = detail.reasonDetail ?? '';
-    seasons.set(at, s);
-  }
-  const clip = (t: string) => (t.length > 320 ? `${t.slice(0, 319)}…` : t);
-  const lines = [...seasons].slice(0, PUSH_SEASONS).map(([at, s]) => clip(`• ${at}: ${s.files} file(s)${s.why ? `. ${s.why}` : ''}`));
-  if (seasons.size > PUSH_SEASONS) lines.push(`…and ${seasons.size - PUSH_SEASONS} more season(s), on the run page.`);
-  const res = await pushFn('Plex rename: files left alone', `These don't look like what Plex says they are, so they were not renamed:\n${lines.join('\n')}`, {
-    tags: 'mag',
-    job: JOB_NAME,
-  });
-  ctx.log(res.ok ? `Sent one push about ${held.length} newly held file(s) in ${seasons.size} season(s).` : `⚠ The push about newly held files failed (${res.error ?? 'unknown error'}). They are listed above.`, res.ok ? 'info' : 'warn');
-}
-
 /**
  * Compute each discovered file's canonical-rename decision via the naming engine,
  * RECOMPUTED every run (plans are derived state; both the metadata and the engine
@@ -156,7 +122,6 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
   const decide = opts.decide ?? decideRename;
   const readMoves = opts.readMoves ?? recordedMoves;
   const fetchSeason = opts.fetchSeason ?? fetchCatalogueSeason;
-  const pushFn = opts.push ?? push;
 
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   ctx.log('plex-rename-plan starting: names from Plex metadata, checked against original names and TMDB. Recomputed every run, changes nothing.');
@@ -222,6 +187,12 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
   }
   ctx.log(`Split shows consolidating to their majority share: ${splitCount}`);
 
+  const doubledYear = new Set<string>(); // shows whose folder already repeats the year
+  for (const row of rows) {
+    const d = row.detail as DiscoverDetail;
+    if (d?.show?.ratingKey && d.file && inDoubledYearFolder(d.file)) doubledYear.add(d.show.ratingKey);
+  }
+
   const entries: PlanEntry[] = [];
   const detailByKey = new Map<string, DiscoverDetail>();
   // Every file, also the ones outside a limited run: the identity checks look at whole shows.
@@ -241,7 +212,7 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
       partCount: d.partCount,
       partIndex: d.partIndex,
       movie: d.movie,
-      show: d.show,
+      show: d.show && doubledYear.has(d.show.ratingKey) ? { ...d.show, keepDoubledYear: true } : d.show,
       episodes: d.episodes,
       siblings: [], // sidecars are enumerated from the REAL listing by verify
       roots,
@@ -253,7 +224,6 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
   const originalPath = originalPathResolver(readMoves());
   const checked = await holdDoubtfulRenames(ctx, entries, everyFile, originalPath, fetchSeason);
   const finalized = finalizePlan(checked, existingPaths);
-  const newlyHeld: { d: DiscoverDetail; detail: PlanDetail }[] = [];
 
   let renames = 0;
   let canonical = 0;
@@ -298,13 +268,10 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
         reasonDetail: entry.decision.detail,
       };
       ctx.log(`  ⊘ skip (${entry.decision.reason}) "${d.name}" — ${entry.decision.detail}`);
-      if (HOLDS_TO_REPORT.has(entry.decision.reason) && !wasReportedBefore(entry.key)) newlyHeld.push({ d, detail });
     }
     markWorkItem(JOB_NAME, entry.key, 'success', { detail });
     if ((i + 1) % 100 === 0) ctx.progress(10 + Math.round((85 * (i + 1)) / finalized.length), `${i + 1}/${finalized.length} planned`);
   });
-
-  await reportNewHolds(ctx, newlyHeld, pushFn);
 
   if (ctx.selectedRoots() === null) {
     const pruned = pruneSnapshotRows(JOB_NAME, finalized.map((e) => e.key));

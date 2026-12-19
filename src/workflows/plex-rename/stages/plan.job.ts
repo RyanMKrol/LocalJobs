@@ -15,7 +15,7 @@ export default defineStage({
     'A cross-item pass downgrades any two files computing the same target to collision skips. For shows with an ' +
     'episode rename waiting, it then checks that each file really is the episode Plex shows it as, comparing the ' +
     'file\'s original name and running time with TMDB\'s current episode list (identity.ts). Renames that fail the ' +
-    'check are held, with the reason, and newly held ones are sent as one notification. No media file is touched ' +
+    'check are held, with the reason. plex-episode-check reports them, and corrects the certain ones. No media file is touched ' +
     'and nothing in Plex is changed. The from → to for every planned ' +
     'rename is visible per item in the run\'s Inputs & Outputs panel — this is the report the owner reviews ' +
     'during the probation period before enabling the mutating apply stage.',

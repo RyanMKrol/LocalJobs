@@ -27,6 +27,9 @@ export interface PlexMetadataItem {
   type: string; // 'movie' | 'show' | 'episode'
   /** Running time in milliseconds. */
   duration?: number;
+  /** Times watched, and how far into it someone stopped (ms): the token's own account only. */
+  viewCount?: number;
+  viewOffset?: number;
   year?: number;
   originallyAvailableAt?: string; // "YYYY-MM-DD"
   editionTitle?: string;
@@ -88,6 +91,8 @@ export interface DiscoverDetail {
   episodes?: EpisodeRef[];
   /** Running time of the file in milliseconds (episodes only). */
   durationMs?: number;
+  /** Set when any of its episodes has a watched mark or a resume point (plex-episode-check). */
+  watched?: true;
 }
 
 export type PlanDecisionKind = 'rename' | 'already-canonical' | 'skip';

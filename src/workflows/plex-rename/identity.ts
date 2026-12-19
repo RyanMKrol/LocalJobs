@@ -53,8 +53,8 @@ export type HoldReason = Extract<
 >;
 
 /**
- * The holds worth a push. An unmatched episode usually matches itself within days, and
- * an unread catalogue is retried tomorrow, so those two are only logged.
+ * The holds plex-episode-check reports once a week. An unmatched episode usually matches
+ * itself within days, and an unread catalogue is retried tomorrow, so those are only logged.
  */
 export const HOLDS_TO_REPORT: ReadonlySet<string> = new Set<HoldReason>(['wrong-episode', 'episode-count', 'season-on-hold', 'plex-out-of-date']);
 

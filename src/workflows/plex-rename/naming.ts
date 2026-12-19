@@ -60,6 +60,8 @@ export interface ShowRef {
   tvdbId?: number;
   tmdbId?: number;
   imdbId?: string;
+  /** The show's folder already repeats the year ("Archer (2009) (2009)"): keep it, or its new files would land in a second folder. */
+  keepDoubledYear?: boolean;
   /** True when a .plexmatch already exists in the show's current folder tree (never clobber). */
   hasExistingPlexmatch?: boolean;
 }
@@ -674,7 +676,9 @@ export function decideRename(input: RenameInput): RenameDecision {
 
   const showTitle = sanitizeComponent(show.title);
   if (!showTitle) return skip('ambiguous-metadata', `show title "${show.title}" sanitized to nothing`);
-  const showBase = show.year !== undefined ? `${showTitle} (${show.year})` : showTitle;
+  // Plex puts the year in some titles itself ("The Newsroom (2012)"): don't add it a second time.
+  const yearInTitle = showTitle.endsWith(`(${show.year})`) && !show.keepDoubledYear;
+  const showBase = show.year !== undefined && !yearInTitle ? `${showTitle} (${show.year})` : showTitle;
   const showFolder = `${showBase} ${idTag}`;
   if (hasExclusionHazard(showFolder, { isDir: true })) {
     return skip('sample-filter-hazard', `generated show folder "${showFolder}" matches a Plex special-directory name`);
@@ -750,6 +754,13 @@ export function decideRename(input: RenameInput): RenameDecision {
     moveFixedAssets: false,
     mediaName,
   });
+}
+
+/** Does this path sit in a show folder that repeats the year, as files named before 2026-12 do? */
+export function inDoubledYearFolder(file: string): boolean {
+  return posixDirname(file)
+    .split('/')
+    .some((c) => /\((\d{4})\) \(\1\)( \{|$)/.test(c));
 }
 
 /** Compose the final decision: already-canonical detection, sidecars, ordered ops. */

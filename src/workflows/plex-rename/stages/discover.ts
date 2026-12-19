@@ -176,6 +176,7 @@ function collectShowParts(
     partCount: number;
     partIndex: number;
     durationMs?: number;
+    watched?: true;
     firstLeafRatingKey: string;
     episodes: EpisodeRef[];
   }
@@ -190,6 +191,7 @@ function collectShowParts(
       airDate: leaf.originallyAvailableAt,
       matched: leaf.guid === undefined ? undefined : !leaf.guid.startsWith('local://'),
     };
+    const watched = leaf.viewCount || leaf.viewOffset ? (true as const) : undefined;
     const mediaCount = leaf.Media?.length ?? 0;
     for (const media of leaf.Media ?? []) {
       const partCount = media.Part?.length ?? 0;
@@ -202,6 +204,7 @@ function collectShowParts(
         const existing = groups.get(groupKey);
         if (existing) {
           existing.episodes.push(ep);
+          existing.watched ??= watched;
           existing.mediaCount = Math.max(existing.mediaCount, mediaCount);
         } else {
           groups.set(groupKey, {
@@ -212,6 +215,7 @@ function collectShowParts(
             partCount,
             partIndex,
             durationMs: leaf.duration,
+            watched,
             firstLeafRatingKey: leaf.ratingKey,
             episodes: [ep],
           });
@@ -238,6 +242,7 @@ function collectShowParts(
       show: showRef,
       episodes: eps,
       durationMs: g.durationMs,
+      ...(g.watched ? { watched: g.watched } : {}),
     });
   }
 }

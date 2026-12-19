@@ -132,17 +132,56 @@ export interface SnapshotDiff {
 }
 
 /**
+ * Bytes listed more than once: a file holding two episodes has one entry per episode,
+ * so it counts twice in `totalBytes`.
+ */
+function repeatedBytes(files: SnapshotFileEntry[]): number {
+  const seen = new Set<string>();
+  let bytes = 0;
+  for (const f of files) {
+    if (f.file === null) continue;
+    if (seen.has(f.file)) bytes += f.bytes;
+    seen.add(f.file);
+  }
+  return bytes;
+}
+
+/**
  * Diff the previous snapshot against this run's. A missing file is one whose
- * key was in the previous inventory but not the current one. The size check is
- * a plain total comparison: any drop beyond `thresholdGb` (default 0, meaning
- * any decrease at all) is alert-worthy.
+ * key was in the previous inventory but not the current one, AND that is not
+ * simply listed differently now. The key belongs to Plex's entry, not to the
+ * file, so renumbering an episode (plex-episode-check) gives the same file a new
+ * key. It is still there when its path is still listed, or when a file of exactly
+ * the same size turned up under a new path. Each new file accounts for one old
+ * one only, so a real deletion next to a rename is still reported.
+ *
+ * The size check compares totals: any drop beyond `thresholdGb` (default 0,
+ * meaning any decrease at all) is alert-worthy. Bytes that were only counted
+ * twice (a file listed for two episodes) don't count as a drop.
  */
 export function diffSnapshots(prev: LibrarySnapshotFile, current: LibrarySnapshotFile, thresholdGb: number): SnapshotDiff {
   const currentKeys = new Set(current.files.map((f) => f.key));
   const prevKeys = new Set(prev.files.map((f) => f.key));
-  const missing = prev.files.filter((f) => !currentKeys.has(f.key));
+  const currentPaths = new Set(current.files.map((f) => f.file));
+  const prevPaths = new Set(prev.files.map((f) => f.file));
+  const newPathsBySize = new Map<number, Set<string>>();
+  for (const f of current.files) {
+    if (f.file === null || f.bytes <= 0 || prevPaths.has(f.file)) continue;
+    newPathsBySize.set(f.bytes, (newPathsBySize.get(f.bytes) ?? new Set()).add(f.file));
+  }
+  const movedTo = new Map<string, string>(); // old path → the new path that accounts for it
+  const stillThere = (f: SnapshotFileEntry): boolean => {
+    if (f.file === null) return false;
+    if (currentPaths.has(f.file) || movedTo.has(f.file)) return true;
+    const [path] = newPathsBySize.get(f.bytes) ?? [];
+    if (path === undefined) return false;
+    newPathsBySize.get(f.bytes)!.delete(path);
+    movedTo.set(f.file, path);
+    return true;
+  };
+  const missing = prev.files.filter((f) => !currentKeys.has(f.key) && !stillThere(f));
   const addedCount = current.files.filter((f) => !prevKeys.has(f.key)).length;
-  const dropBytes = prev.totalBytes - current.totalBytes;
+  const dropBytes = prev.totalBytes - repeatedBytes(prev.files) - (current.totalBytes - repeatedBytes(current.files));
   return {
     dropBytes,
     dropExceeds: dropBytes > thresholdGb * 1024 ** 3,

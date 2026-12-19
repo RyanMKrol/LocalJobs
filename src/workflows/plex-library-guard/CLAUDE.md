@@ -18,7 +18,11 @@ and 3 retries. It declares no `inputKeys()`, so the workflow is not limitable. E
 2. Builds a full per-file inventory: one `SnapshotFileEntry` per media Part (a 2-part movie
    is 2 entries), keyed `<ratingKey>::<part.id>` (falling back to the part's file path, then
    its index). Movies are titled "Heat (1995)", episodes "The Wire — S01E03 — The Buys".
-3. Diffs against the previous run's persisted snapshot (`data/out/library-snapshot.json`):
+3. Diffs against the previous run's persisted snapshot (`data/out/library-snapshot.json`). A file
+   that is only listed differently is not missing: its path is still listed, or a file of exactly
+   the same size turned up under a new path (one new file accounts for one old one). The key
+   belongs to Plex's entry, so renumbering an episode changes it (`plex-episode-check`, 2026-12).
+   A file listed for two episodes counts its bytes once in the size comparison. Then:
    a total-size drop beyond `PLEX_GUARD_DROP_GB` (default 0, any decrease) and/or any
    missing file triggers ONE combined urgent push (`rotating_light,warning` tags) naming up
    to 20 missing titles. The full list always lands in `data/out/guard-report.json` (written

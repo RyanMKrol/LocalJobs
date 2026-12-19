@@ -152,7 +152,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 22 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 23 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -175,6 +175,7 @@ The repo ships 22 worked-example workflows under `src/workflows/`. Each one's fu
 | plex-profiles | `plex-profiles/` | Weekly markdown profile per Plex title, from the Plex API, no LLM |
 | overrides-audit | `overrides-audit/` | Weekly report of dashboard overrides that are two or more weeks old |
 | plex-rename | `plex-rename/` | Daily canonical renamer; report-only until `PLEX_RENAME_APPLY_ENABLED=1` |
+| plex-episode-check | `plex-episode-check/` | Weekly: finds TV seasons whose files are not the episodes Plex says they are, corrects the certain ones; report-only until `PLEX_EPISODE_CORRECT_ENABLED=1` |
 | plex-poster-backup | `plex-posters/` | Weekly poster archive on a NAS share, with an alert when a poster changed |
 | plex-poster-lock | `plex-poster-lock/` | Weekly lock of every poster not yet locked |
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted |

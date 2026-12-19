@@ -107,7 +107,26 @@ const prevSnap = buildSnapshot(movies, episodes, '4', '5', new Date('2026-08-08T
   const shrunkBy1Byte = { ...prevSnap, totalBytes: prevSnap.totalBytes - 1, files: prevSnap.files };
   assert.equal(diffSnapshots(prevSnap, shrunkBy1Byte, 0).dropExceeds, true, 'threshold 0: a 1-byte drop alerts');
 }
-console.log('  ✓ diffSnapshots: missing/added detection + drop threshold semantics');
+{
+  // A renumbered season (plex-episode-check): same files, new names, new Plex entries. Not a loss.
+  const ep = (ratingKey: string, index: number, id: number, file: string, size: number): GuardEpisodeMeta => ({
+    title: `E${index}`, grandparentTitle: 'The Office', parentIndex: 6, index, ratingKey, Media: [{ Part: [{ id, file, size }] }],
+  });
+  const before = buildSnapshot([], [ep('a', 4, 1, '/tv/e04-e05.mkv', 45), ep('b', 5, 2, '/tv/e04-e05.mkv', 45), ep('c', 6, 3, '/tv/e06.mkv', 22)], '4', '5', now);
+  const after = buildSnapshot([], [ep('a', 4, 1, '/tv/e04.mkv', 45), ep('d', 5, 9, '/tv/e05.mkv', 22)], '4', '5', now);
+  const diff = diffSnapshots(before, after, 0);
+  assert.deepEqual(diff.missing, [], 'a renamed file is not missing, however Plex keys it');
+  assert.equal(diff.dropBytes, 0, 'a double that stops being listed twice is not a drop');
+
+  const real = diffSnapshots(before, buildSnapshot([], [ep('a', 4, 1, '/tv/e04.mkv', 45)], '4', '5', now), 0);
+  assert.deepEqual(real.missing.map((f) => f.key), ['c::3'], 'a file that is really gone is still reported');
+  assert.equal(real.dropBytes, 22);
+
+  const twins = buildSnapshot([], [ep('a', 1, 1, '/tv/x.mkv', 50), ep('b', 2, 2, '/tv/y.mkv', 50)], '4', '5', now);
+  const one = diffSnapshots(twins, buildSnapshot([], [ep('c', 3, 3, '/tv/z.mkv', 50)], '4', '5', now), 0);
+  assert.equal(one.missing.length, 1, 'one new file accounts for one old one, not two');
+}
+console.log('  ✓ diffSnapshots: missing/added detection + drop threshold semantics + renumbered seasons');
 
 // ── isSuspectRead boundaries ──
 assert.equal(isSuspectRead(100, 51), true, '51% of 100 files missing is suspect');
