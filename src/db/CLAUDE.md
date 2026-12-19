@@ -236,7 +236,8 @@ missing-seasons notify job (`PLEX_SEASONS_JOB`, keyed `<tmdbId>::S<n>` through
 
 Two daily sweeps run in the daemon (`src/engine/retention.ts`), one after the other. Both delete
 in 5,000-row chunks so no job is blocked for long, and both leave the runs themselves and
-`work_items` alone.
+`work_items` alone. A chunk that finds the database locked waits and tries again (`withLockRetry`),
+so a job or a manual script holding the write lock does not end the sweep for the day.
 
 - **Per-run Inputs & Outputs** (`pruneRunHistoryChunk`). `work_item_runs`, `run_artifacts` and
   `run_inputs` gain rows on every run with no natural bound (a library-wide workflow adds tens of

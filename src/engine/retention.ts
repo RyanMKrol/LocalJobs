@@ -12,15 +12,36 @@ const CHUNK_GAP_MS = 100;
 let timer: NodeJS.Timeout | null = null;
 let stopped = false;
 
+/**
+ * Run one chunk, waiting and trying again when the database is locked. A job
+ * process or a manual script can hold the write lock for longer than the busy
+ * timeout; without this, one such collision ended the whole sweep until the
+ * next day (it did, on the first night the log trim ran). Any other error, or a
+ * lock that outlasts every retry, is thrown.
+ */
+export async function withLockRetry<T>(fn: () => T, opts: { retries?: number; waitMs?: number } = {}): Promise<T> {
+  const retries = opts.retries ?? 10;
+  const waitMs = opts.waitMs ?? 3_000;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fn();
+    } catch (e) {
+      const locked = /database is locked|SQLITE_BUSY/i.test(e instanceof Error ? `${e.message} ${(e as { code?: string }).code ?? ''}` : String(e));
+      if (!locked || attempt >= retries) throw e;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 /** Run one full sweep (chunk after chunk until nothing is left). Resolves with rows deleted. */
 export async function sweepRunHistory(log: (m: string) => void = () => {}): Promise<number> {
   let total = 0;
   for (;;) {
     if (stopped) break;
-    const { deleted, done } = pruneRunHistoryChunk({
+    const { deleted, done } = await withLockRetry(() => pruneRunHistoryChunk({
       keepDays: config.runHistoryKeepDays,
       keepRunsPerWorkflow: config.runHistoryKeepRuns,
-    });
+    }));
     total += deleted;
     if (done) break;
     await new Promise((r) => setTimeout(r, CHUNK_GAP_MS));
@@ -39,10 +60,10 @@ export async function sweepOldLogs(log: (m: string) => void = () => {}): Promise
   let total = 0;
   for (;;) {
     if (stopped) break;
-    const { deleted, done } = pruneOldLogsChunk({
+    const { deleted, done } = await withLockRetry(() => pruneOldLogsChunk({
       keepDays: config.logKeepDays,
       keepRunsPerWorkflow: config.logKeepRuns,
-    });
+    }));
     total += deleted;
     if (done) break;
     await new Promise((r) => setTimeout(r, CHUNK_GAP_MS));
@@ -64,9 +85,13 @@ export async function sweepOldLogs(log: (m: string) => void = () => {}): Promise
 export function startRetention(log: (m: string) => void = console.log): void {
   stopped = false;
   const tick = () => {
+    const failed = (what: string) => (e: unknown) =>
+      log(`[retention] ${what} sweep failed (will retry tomorrow): ${e instanceof Error ? e.message : e}`);
+    // Independent of each other: one failing does not skip the other.
     sweepRunHistory(log)
+      .catch(failed('run-history'))
       .then(() => sweepOldLogs(log))
-      .catch((e) => log(`[retention] sweep failed (will retry tomorrow): ${e instanceof Error ? e.message : e}`))
+      .catch(failed('log'))
       .finally(() => {
         if (!stopped) timer = setTimeout(tick, DAY_MS);
         timer?.unref();
