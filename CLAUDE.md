@@ -60,8 +60,9 @@ tell the user.
 
 ## 🚫 Broker / trading APIs are READ-ONLY, always (non-negotiable)
 
-Any job or service that talks to a stock or investment broker API (Trading212 today, any other in
-future) must be strictly read-only. This repo must never issue a mutating request to a broker:
+Any job or service that talks to a stock or investment broker API must be strictly read-only. (No
+workflow does today: the two Trading212 ones were retired in December 2026. The rule stands for
+any that is added.) This repo must never issue a mutating request to a broker:
 no placing, cancelling or modifying an order, no transfers, no account changes. Only `GET` / read
 endpoints. This is a hard constraint like the secrets rule, not a default to relax for
 convenience. If a task would need a mutating call, it is out of scope for this repo: stop and
@@ -98,7 +99,7 @@ The model:
 
 | If you are… | Read |
 |---|---|
-| adding a workflow or a stage | "How to add a job" and "Ports" here, `src/workflows/CLAUDE.md`, and one existing workflow of the same shape: `mount-keeper/` (one stage), `stocks-sync/` (a chain), `tv-recs/` (fan-out and fan-in), `perfumes/` (items, built on `eachItem`) |
+| adding a workflow or a stage | "How to add a job" and "Ports" here, `src/workflows/CLAUDE.md`, and one existing workflow of the same shape: `mount-keeper/` (one stage), `places/` (a chain), `tv-recs/` (fan-out and fan-in), `perfumes/` (items, built on `eachItem`) |
 | changing an existing workflow | its own `CLAUDE.md` first: the stage table and the invariants worth protecting |
 | changing the engine | `src/engine/CLAUDE.md` and `src/engine/README.md`, then add or extend a scenario in `src/engine/scenarios/` |
 | working out why a run did what it did | the run page (framework log, timeline, each stage's Inputs & Outputs, the padlocks), then "Run lifecycle" in `src/engine/CLAUDE.md` |
@@ -138,7 +139,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 24 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 22 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -154,8 +155,6 @@ The repo ships 24 worked-example workflows under `src/workflows/`. Each one's fu
 | listening-digest | `listening-digest/` | Monthly Last.fm digest: the current month and the trailing three |
 | projects-sync | `projects-sync/` | Weekly GitHub repo catalogue with a Claude-summarised profile per project |
 | claude-warmer | `claude-warmer/` | Warms the Claude usage window at 08:00 and 16:00 |
-| stocks-sync | `stocks-sync/` | Daily Trading212 portfolio snapshot and gain alert (read-only) |
-| stock-digest | `stock-digest/` | Weekly Claude-narrated holdings, performance and sector digest |
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Daily production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |

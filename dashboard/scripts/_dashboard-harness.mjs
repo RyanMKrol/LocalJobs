@@ -234,6 +234,9 @@ function ledgerPipelineFixtures(stages, { product } = {}) {
   const gates = stages.flatMap((st) => (st.deps ?? []).map((d) => ({ key: art[d].artifactKey, producer: d, consumer: st.job, state: 'passed' })));
   return { stageIo, overall, gates };
 }
+// NOTE: `stocks-sync` and `stock-digest` were retired from the product in December 2026. Their
+// fixtures stay because they are only made-up API payloads, and they are the pages that exercise
+// a five-stage chain and a diamond with a decoupled Inputs & Outputs panel.
 const stocksMembers = [
   { job_name: 'stocks-fetch', depends_on: [] },
   { job_name: 'stocks-resolve-names', depends_on: ['stocks-fetch'] },

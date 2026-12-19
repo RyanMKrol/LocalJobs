@@ -14,7 +14,6 @@ import { execFileSync } from 'node:child_process';
 
 import claudeCli from './claude-cli.service.js';
 import dynamodb from './dynamodb.service.js';
-import finnhub from './finnhub.service.js';
 import fragrantica from './fragrantica.service.js';
 import fsService from './fs.service.js';
 import gemini from './gemini.service.js';
@@ -22,11 +21,8 @@ import github from './github.service.js';
 import googlePlaces from './google-places.service.js';
 import hevy from './hevy.service.js';
 import lastfm from './lastfm.service.js';
-import openfigi from './openfigi.service.js';
 import plex from './plex.service.js';
 import tmdb from './tmdb.service.js';
-import trading212Instruments from './trading212-instruments.service.js';
-import trading212 from './trading212.service.js';
 import vercel from './vercel.service.js';
 
 type EffectiveLimits = {
@@ -65,7 +61,6 @@ function effective(def: {
 const SNAPSHOT: Record<string, EffectiveLimits> = {
   'claude-cli': {},
   dynamodb: { ratePerMinute: 30, dailyCap: 1666, monthlyCap: 50_000, cacheTtlMs: 79_200_000 },
-  finnhub: { ratePerMinute: 30, dailyCap: 500, monthlyCap: 5_000, cacheTtlMs: 79_200_000 },
   fragrantica: { minIntervalMs: 12_000, maxJitterMs: 6000 },
   fs: {},
   gemini: { ratePerMinute: 10, dailyCap: 66, monthlyCap: 2000, cacheTtlMs: 79_200_000 },
@@ -73,18 +68,14 @@ const SNAPSHOT: Record<string, EffectiveLimits> = {
   'google-places': { ratePerMinute: 30, dailyCap: 33, monthlyCap: 1000, cacheTtlMs: 79_200_000 },
   hevy: { ratePerMinute: 20, dailyCap: 500, monthlyCap: 5_000, cacheTtlMs: 79_200_000 },
   lastfm: { ratePerMinute: 30, cacheTtlMs: 79_200_000 },
-  openfigi: { ratePerMinute: 20, dailyCap: 2_000, monthlyCap: 20_000, cacheTtlMs: 79_200_000 },
   plex: { ratePerMinute: 300, timeoutMs: 300_000, cacheTtlMs: 10_800_000 },
   tmdb: { ratePerMinute: 600, cacheTtlMs: 79_200_000 },
-  'trading212-instruments': { minIntervalMs: 50_000, dailyCap: 20, monthlyCap: 200, cacheTtlMs: 79_200_000 },
-  trading212: { ratePerMinute: 10, dailyCap: 100, monthlyCap: 1_000, cacheTtlMs: 79_200_000 },
   vercel: { dailyCap: 3, monthlyCap: 30 },
 };
 
 const SERVICES = {
   'claude-cli': claudeCli,
   dynamodb,
-  finnhub,
   fragrantica,
   fs: fsService,
   gemini,
@@ -92,11 +83,8 @@ const SERVICES = {
   'google-places': googlePlaces,
   hevy,
   lastfm,
-  openfigi,
   plex,
   tmdb,
-  'trading212-instruments': trading212Instruments,
-  trading212,
   vercel,
 };
 

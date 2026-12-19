@@ -8,10 +8,10 @@ outputs. Keep that table true when you change a stage.
 
 A stage declares what it reads and writes with `defineStage({ inputs, outputs, run })` (imported
 from `src/engine/index.js`), and the engine passes its inputs in, records its outputs, and checks
-both. Worked examples by shape: `mount-keeper/` (one stage, an inline output), `stocks-sync/` (a
-chain), `tv-recs/` and `movies/` (fan-out and fan-in), `stock-digest/` (two different inputs
-joining), `perfumes/` (an item pipeline built on `eachItem`), `plex-rename/` (data that travels
-in the ledger). See "Ports" in the root `CLAUDE.md` for the rules and the guarantees. In short:
+both. Worked examples by shape: `mount-keeper/` (one stage, an inline output), `places/` (a
+chain), `tv-recs/` and `movies/` (fan-out and fan-in), `perfumes/` (an item pipeline built on
+`eachItem`, whose last stage joins two different inputs), `plex-rename/` (data that travels in
+the ledger). See "Ports" in the root `CLAUDE.md` for the rules and the guarantees. In short:
 
 - Artifact types live in the workflow's `contracts.ts` (`jsonArtifact`, `dirArtifact`,
   `ledgerArtifact`, `inlineArtifact`, …): the key, a `check(value)`, and `items(value)` for
@@ -158,8 +158,7 @@ stage did nothing.
 
 - A stage that writes a file per item records the file: `detail.markdown` for markdown, or
   `detail.path` plus `detail.format` for anything else. That is what lets the dashboard open it.
-- A stage that finds a value records the value (`perfumes-find-url`'s `{ name, url }`,
-  `stock-sector-lookup`'s `{ name, industry }`).
+- A stage that finds a value records the value (`perfumes-find-url`'s `{ name, url }`).
 - Give the stage a `describeItem(detail, key)` when those are worth showing as fields on the run
   page. Without one the row shows `detail.name`.
 
@@ -179,7 +178,7 @@ one-stage workflow that writes one report declares it as an output and is done. 
 a per-run or per-week ledger row just to appear there.
 
 The product stage is the last stage unless another is marked `product: true` on its `defineStage`
-(`stocks-snapshot`, `plex-rename-apply`), for a workflow that ends with a stage that only sends a
+(`plex-rename-apply`, `plex-posters-record`), for a workflow that ends with a stage that only sends a
 push now and then. The manifest's old `outputJob` field is gone.
 
 To render a file as something other than markdown, record `detail.format` and `detail.path`. The

@@ -113,8 +113,8 @@ export function listStaleOverrides(minAgeMs: number): StaleOverride[] {
 
 /**
  * One-time recovery helper: delete `success` rows for a job whose `detail` JSON has
- * `[field] == null` — for clearing rows a bug incorrectly recorded as succeeded (e.g.
- * stock-sector-lookup recording a null Finnhub result as 'success' before this fix).
+ * `[field] == null` — for clearing rows a bug incorrectly recorded as succeeded (a
+ * lookup stage that recorded a null result as 'success').
  * Returns the item_keys removed so the caller can report exactly what was reset.
  */
 export function deleteNullDetailSuccessItems(jobName: string, field: string): string[] {
@@ -140,6 +140,27 @@ export function deleteNullDetailSuccessItems(jobName: string, field: string): st
   return toRemove;
 }
 
+/** How many rows a ledger holds (and how many per-run records point at it). */
+export function ledgerSize(jobName: string): { workItems: number; workItemRuns: number } {
+  const count = (table: string) =>
+    (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE job_name = ?`).get(jobName) as { n: number }).n;
+  return { workItems: count('work_items'), workItemRuns: count('work_item_runs') };
+}
+
+/**
+ * Delete one job's whole ledger: its `work_items` rows and the per-run records of
+ * them. For a ledger that existed only to be displayed and whose stage now
+ * declares its output instead (see scripts/cleanup-legacy-display-rows.ts). Never
+ * called by a run. Runs, logs and every other job's ledger are untouched.
+ */
+export function deleteLedgerOfJob(jobName: string): { workItems: number; workItemRuns: number } {
+  return db.transaction(() => {
+    const workItemRuns = db.prepare('DELETE FROM work_item_runs WHERE job_name = ?').run(jobName).changes;
+    const workItems = db.prepare('DELETE FROM work_items WHERE job_name = ?').run(jobName).changes;
+    return { workItems, workItemRuns };
+  }).immediate();
+}
+
 // ════════════════════ workflow output reset (T203) ════════════════════
 
 export interface WorkflowResetResult {
@@ -163,28 +184,7 @@ export interface WorkflowResetResult {
  * user settings (enabled/schedule/concurrency overrides, service limits), or
  * `service_usage` (a cross-workflow spend meter).
  *
- * Filesystem cleanup (data/out/** How many rows a ledger holds (and how many per-run records point at it). */
-export function ledgerSize(jobName: string): { workItems: number; workItemRuns: number } {
-  const count = (table: string) =>
-    (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE job_name = ?`).get(jobName) as { n: number }).n;
-  return { workItems: count('work_items'), workItemRuns: count('work_item_runs') };
-}
-
-/**
- * Delete one job's whole ledger: its `work_items` rows and the per-run records of
- * them. For a ledger that existed only to be displayed and whose stage now
- * declares its output instead (see scripts/cleanup-legacy-display-rows.ts). Never
- * called by a run. Runs, logs and every other job's ledger are untouched.
- */
-export function deleteLedgerOfJob(jobName: string): { workItems: number; workItemRuns: number } {
-  return db.transaction(() => {
-    const workItemRuns = db.prepare('DELETE FROM work_item_runs WHERE job_name = ?').run(jobName).changes;
-    const workItems = db.prepare('DELETE FROM work_items WHERE job_name = ?').run(jobName).changes;
-    return { workItems, workItemRuns };
-  }).immediate();
-}
-
-/**) is performed by the API layer after calling this.
+ * Filesystem cleanup (the contents of data/out) is performed by the API layer after calling this.
  * MANUAL ONLY — never invoked from the run/schedule path.
  */
 export function resetWorkflowOutput(workflowName: string): WorkflowResetResult {
@@ -283,6 +283,8 @@ export function deleteServiceCompletely(serviceName: string): ServiceDeleteResul
   const tx = db.transaction(() => {
     const serviceUsage = db.prepare('DELETE FROM service_usage WHERE service = ?').run(serviceName).changes;
     const serviceConsumers = db.prepare('DELETE FROM service_consumers WHERE service_name = ?').run(serviceName).changes;
+    // Its cached responses go too: they are the retired service's data, and nothing would ever read them again.
+    db.prepare('DELETE FROM service_cache WHERE service_name = ?').run(serviceName);
     const services = db.prepare('DELETE FROM services WHERE name = ?').run(serviceName).changes;
     return { services, serviceConsumers, serviceUsage };
   });

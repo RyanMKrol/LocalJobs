@@ -84,9 +84,6 @@ use: `api` (most services), `cli-tool` (`claude-cli`, `vercel`), `website-scrape
   from env. Also `runClaudeWithRepoAccess` (the CLI with read-only access to one checked-out repo,
   used by `projects-sync`) and `salvageFrontmatterMarkdown` / `unfenceMarkdown` (clean a reply
   that came back fenced or prefixed with commentary). Every Claude-calling workflow uses it.
-- `openfigi.service.ts`: free, read-only ISIN to ticker resolution through Bloomberg's OpenFIGI
-  mapping API (https://www.openfigi.com/api/documentation). `OPENFIGI_API_KEY` is optional and
-  raises the free-tier rate limit.
 
 ## Authoring a service — use `defineService()`, not a hand-rolled object (T569)
 
@@ -146,22 +143,16 @@ registry's auto-discovery scan (`*.service.ts`) honest — a service file stays 
 small, readable declaration of WHAT is rate/quota-governed, not a mix of that and
 HOW the client works.
 
-**The three existing services with client logic colocated in the `*.service.ts`
-file itself — `trading212.service.ts` (~230 lines), `dynamodb.service.ts` (~180),
-`openfigi.service.ts` (~80) — are deliberately NOT being split.** This was an
-explicit owner decision (2026-07-12): only their `ServiceDefinition` object was
-migrated onto `defineService()`; the fetch/normalize/client-init functions stay
-exactly where they are. Do not refactor these three into split files as a
-"cleanup" — that would be an unreviewed, out-of-scope change to files the owner
-chose to leave alone. The split-file convention above applies going forward, to
-services added from here on.
+**`dynamodb.service.ts` (about 180 lines) keeps its client logic in the `*.service.ts` file and is
+deliberately not being split.** This was an explicit owner decision (2026-07-12): only its
+`ServiceDefinition` object was migrated onto `defineService()`. Do not refactor it into split files
+as a cleanup. The split-file convention above applies to services added from here on.
 
 ## 🚫 Broker / trading-account services are READ-ONLY, always (non-negotiable)
 
-Any service defined in this directory that talks to a stock/investment broker or
-trading-account API — starting with `trading212.service.ts`
-(https://docs.trading212.com/api) — must be **strictly read-only**. This applies
-to every broker integration added here, present or future, not just Trading212:
+Any service defined in this directory that talks to a stock or investment broker or a
+trading-account API must be **strictly read-only**. No such service exists today (the Trading212
+ones were retired with their workflows in December 2026). The rule applies to any that is added:
 
 - **No mutating request of any kind.** No `POST`, `PUT`, `PATCH`, or `DELETE` call
   to a broker API. Only `GET`/read endpoints (portfolio holdings, prices, account
@@ -177,9 +168,6 @@ This is a local reinforcement of the identical rule in the root `CLAUDE.md`
 Code loads the nearest `CLAUDE.md` when working directly inside `src/services/`, so
 the rule surfaces automatically to any future session or agent touching a service
 file in this directory — not just one that happened to read the root doc first.
-
-For the Trading212 integration specifically, the canonical API reference is
-https://docs.trading212.com/api.
 
 ## 🚫 DynamoDB write functions are disabled by default
 

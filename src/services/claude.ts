@@ -7,8 +7,8 @@ import { callService, effectiveServiceTimeoutMs } from '../core/services.js';
  * json` worker — $0 under the user's plan). It lives in the top-level services
  * layer (sibling of `claude-cli.service.ts`) precisely because more than one
  * workflow drives Claude: three perfumes stages (`find-url`, `parse`, `build`),
- * the movie and TV recommender branches, `projects-sync`, `workouts-sync`,
- * `stock-digest` and `claude-warmer`. Like every service helper
+ * the movie and TV recommender branches, `projects-sync`, `workouts-sync`
+ * and `claude-warmer`. Like every service helper
  * it is self-contained — it reads its binary from env and its timeout from
  * `claudeTimeoutMs()` (an env-seeded default, dashboard-overridable via the
  * `claude-cli` service's limits, T465), and imports nothing from any workflow's

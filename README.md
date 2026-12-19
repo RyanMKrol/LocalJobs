@@ -87,7 +87,7 @@ files that are half rebuilt.
 
 ## What it currently runs
 
-Twenty-four workflows, all included in this repo as working examples.
+Twenty-two workflows, all included in this repo as working examples.
 
 ### Looking after a Plex library
 
@@ -118,12 +118,10 @@ Twenty-four workflows, all included in this repo as working examples.
 | projects-sync | Catalogues your GitHub repos and writes a summary of what each project is. |
 | vault-sync | Copies all of the above into your second-brain folder, with names a human would choose. |
 
-### Money and housekeeping
+### Housekeeping
 
 | Workflow | What it does |
 |---|---|
-| stocks-sync | Takes a daily read-only snapshot of your portfolio and alerts on a big gain. |
-| stock-digest | A weekly written summary of holdings, movers, and how diversified you actually are. |
 | vercel-daily-redeploy | Ships a production deploy each night, so a site can't quietly go stale. |
 | claude-warmer | Keeps a usage window warm, so the jobs that need it aren't cold when they run. |
 | overrides-audit | Reminds you about settings you changed in the dashboard weeks ago and forgot to make permanent. |

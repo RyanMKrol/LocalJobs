@@ -272,7 +272,7 @@ and undo scripts are documented in their own workflows' `CLAUDE.md`.
 | `scripts/backfill-fix-stale-output-paths.ts` | The one-time repair of absolute output paths frozen by the 2026-07 folder rename |
 | `scripts/cleanup-legacy-display-rows.ts` | Deletes the whole ledger of each listed job whose rows existed only to be displayed and whose stage now declares its output. Dry-run by default, `--apply` to delete. Add a job to its list when you remove such a ledger |
 | `scripts/cleanup-listens-spotify.ts` | Removes the rows of the retired `listens-*` workflows and the `spotify` service |
-| `scripts/reset-stock-sector-lookup-null-successes.ts` | Clears `stock-sector-lookup` rows wrongly recorded as `success` with a null industry, so they are resolved again |
+| `scripts/cleanup-stocks.ts` | Removes the rows of the retired `stocks-sync` and `stock-digest` workflows, their jobs and their four services. Dry-run by default, `--apply` to delete |
 
 ## User-owned columns on `workflows`
 
