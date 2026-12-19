@@ -60,7 +60,8 @@ Enforced when the registry loads (the daemon refuses to start) and again by
 
 ### Log verbosely
 
-Prefer the most verbose logging you can get away with. Storage is not a concern. `ctx.log()` is
+Prefer the most verbose logging you can get away with. Log lines are trimmed after six weeks, so
+storage is not a concern. `ctx.log()` is
 the whole visibility story, so a run page should tell the full story without anyone reading the
 code:
 

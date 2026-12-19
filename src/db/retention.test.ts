@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { db } from './index.js';
 import {
-  createWorkflowRun, finishWorkflowRun, getWorkItem, getWorkflowRun, markWorkItem, pruneRunHistoryChunk,
-  recordRunInput, syncJob, syncWorkflow,
+  addLog, addWorkflowLog, createRun, createWorkflowRun, finishWorkflowRun, getWorkItem, getWorkflowRun, markWorkItem,
+  pruneOldLogsChunk, pruneRunHistoryChunk, recordRunInput, syncJob, syncWorkflow,
 } from './store.js';
 
 syncJob({ name: 'ret-job', run: async () => {} });
@@ -51,4 +51,50 @@ test('old runs are trimmed chunk by chunk; recent, newest-N and running runs are
   assert.equal(getWorkflowRun(ancient)?.status, 'success');
   assert.equal(getWorkItem('ret-job', `${ancient}-item-0`)?.status, 'success');
   finishWorkflowRun(oldRunning, 'cancelled');
+});
+
+// pruneOldLogsChunk: log lines older than the cutoff go, chunk by chunk, except
+// those of each workflow's newest N runs. The runs themselves stay.
+syncJob({ name: 'logret-job', run: async () => {} });
+syncWorkflow({ name: 'logret-wf', jobs: [{ job: 'logret-job' }] });
+
+function loggedRun(daysAgo: number, lines: number): { wf: string; member: string } {
+  const wf = createWorkflowRun('logret-wf', 'schedule');
+  const member = createRun('logret-job', 'schedule', 1, wf);
+  for (let i = 0; i < lines; i++) addLog(member, `line ${i}`);
+  addWorkflowLog(wf, 'started');
+  const at = `-${daysAgo} days`;
+  db.prepare("UPDATE workflow_runs SET started_at = datetime('now', ?) WHERE id = ?").run(at, wf);
+  db.prepare("UPDATE run_logs SET ts = datetime('now', ?) WHERE run_id = ?").run(at, member);
+  db.prepare("UPDATE workflow_run_logs SET ts = datetime('now', ?) WHERE workflow_run_id = ?").run(at, wf);
+  finishWorkflowRun(wf, 'success');
+  return { wf, member };
+}
+const stageLines = (id: string) => (db.prepare('SELECT COUNT(*) c FROM run_logs WHERE run_id = ?').get(id) as { c: number }).c;
+const frameworkLines = (id: string) => (db.prepare('SELECT COUNT(*) c FROM workflow_run_logs WHERE workflow_run_id = ?').get(id) as { c: number }).c;
+
+test('old log lines are trimmed chunk by chunk; recent lines and the newest-N runs keep theirs', () => {
+  const ancient = loggedRun(300, 5);     // old, not among the newest 2 → trimmed
+  const old = loggedRun(100, 2);         // old, not among the newest 2 → trimmed
+  const keptByCount = loggedRun(60, 3);  // old, but among the newest 2 → kept
+  const recent = loggedRun(2, 4);        // recent → kept
+
+  const opts = { keepDays: 42, keepRunsPerWorkflow: 2, chunk: 4 };
+  assert.deepEqual(pruneOldLogsChunk(opts), { deleted: 4, done: false }, 'oldest first, one chunk at a time');
+  assert.equal(stageLines(ancient.member), 1);
+  // 1 left of `ancient` + 2 of `old` is under a chunk, so the framework log goes in the same call.
+  assert.deepEqual(pruneOldLogsChunk(opts), { deleted: 5, done: true });
+  assert.deepEqual(pruneOldLogsChunk(opts), { deleted: 0, done: true }, 'a second sweep finds nothing');
+
+  assert.equal(stageLines(ancient.member), 0);
+  assert.equal(frameworkLines(ancient.wf), 0);
+  assert.equal(stageLines(old.member), 0);
+  assert.equal(frameworkLines(old.wf), 0);
+  assert.equal(stageLines(keptByCount.member), 3, "a workflow's newest N runs keep their logs however old");
+  assert.equal(frameworkLines(keptByCount.wf), 1);
+  assert.equal(stageLines(recent.member), 4);
+  assert.equal(frameworkLines(recent.wf), 1);
+
+  // Only log lines went: the run is still there and still says how it ended.
+  assert.equal(getWorkflowRun(ancient.wf)?.status, 'success');
 });

@@ -362,3 +362,68 @@ export function pruneRunHistoryChunk(opts: RunHistoryRetention = {}): { deleted:
   }).immediate();
   return { deleted, done: false };
 }
+
+// ─────────────────── Retention: log lines of old runs ───────────────────
+
+export interface LogRetention {
+  /** Log lines written more than this many days ago are eligible. Default 42 (six weeks). */
+  keepDays?: number;
+  /** …unless they belong to one of this many most recent runs of their workflow. Default 5. */
+  keepRunsPerWorkflow?: number;
+  /** Max rows deleted per statement, so each call is one short write. Default 5000. */
+  chunk?: number;
+}
+
+/**
+ * Delete ONE chunk of old log lines (`run_logs`, then `workflow_run_logs`), and say
+ * whether more remains. A line is eligible when it was written more than
+ * `keepDays` ago AND its run is not among its workflow's `keepRunsPerWorkflow`
+ * most recent runs, so the latest runs of a workflow that runs monthly, or that
+ * has been switched off, always keep their logs.
+ *
+ * What is kept, always: the run rows themselves (status, stages, timings, the
+ * recorded error and outcome) and the ledger. An old run page still says what
+ * happened; it no longer has the line-by-line log.
+ *
+ * Why it exists: `run_logs` gained about a million lines a month and nothing
+ * removed them, so by December 2026 it held 6.5 million lines back to August and
+ * was the largest thing in the database. Deleting in small chunks keeps each
+ * write lock short; the caller loops until `done`. The space is reused by later
+ * writes. The file itself only shrinks after a manual `VACUUM`.
+ */
+export function pruneOldLogsChunk(opts: LogRetention = {}): { deleted: number; done: boolean } {
+  const keepDays = Math.max(1, opts.keepDays ?? 42);
+  const keepRuns = Math.max(1, opts.keepRunsPerWorkflow ?? 5);
+  const chunk = Math.max(1, opts.chunk ?? 5000);
+  const cutoff = `-${keepDays} days`;
+  // The workflow runs whose logs are kept however old they are.
+  const keptWorkflowRuns = `
+    SELECT id FROM (
+      SELECT id, ROW_NUMBER() OVER (PARTITION BY workflow_name ORDER BY started_at DESC, rowid DESC) AS rn
+      FROM workflow_runs
+    ) WHERE rn <= ?`;
+
+  return db.transaction((): { deleted: number; done: boolean } => {
+    const stageLines = db.prepare(`
+      DELETE FROM run_logs WHERE id IN (
+        SELECT l.id FROM run_logs l
+        WHERE l.ts < datetime('now', ?)
+          AND l.run_id NOT IN (SELECT r.id FROM runs r WHERE r.workflow_run_id IN (${keptWorkflowRuns}))
+        ORDER BY l.ts, l.id
+        LIMIT ?
+      )
+    `).run(cutoff, keepRuns, chunk).changes;
+    if (stageLines >= chunk) return { deleted: stageLines, done: false };
+    // The big table is drained; the much smaller framework log goes the same way.
+    const frameworkLines = db.prepare(`
+      DELETE FROM workflow_run_logs WHERE id IN (
+        SELECT l.id FROM workflow_run_logs l
+        WHERE l.ts < datetime('now', ?)
+          AND l.workflow_run_id NOT IN (${keptWorkflowRuns})
+        ORDER BY l.ts, l.id
+        LIMIT ?
+      )
+    `).run(cutoff, keepRuns, chunk).changes;
+    return { deleted: stageLines + frameworkLines, done: frameworkLines < chunk };
+  }).immediate();
+}

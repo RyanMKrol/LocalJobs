@@ -300,7 +300,7 @@ One line per path. The area docs describe each in detail.
 | `src/engine/workflow-executor.ts`, `executor.ts`, `dag.ts` | Orchestrating a workflow run; spawning one child with timeout, retries and cancel; the DAG and gate classification |
 | `src/engine/child-main.ts`, `host.ts`, `protocol.ts`, `types.ts` | The body of the child; how the application plugs in; the child-protocol version; the engine's types |
 | `src/engine/items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | `eachItem` and `snapshotLedger`; save-then-mark; atomic JSON and file helpers; file and directory fingerprints |
-| `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trim of old per-run detail; fault injection |
+| `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trim of old per-run detail (90 days) and log lines (six weeks); fault injection |
 | `src/engine/scenarios/`, `src/engine/testing/` | Fixture workflows run end to end, and the test harness |
 | `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `notifier.ts`, `scheduler.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
 | `src/db/schema.sql`, `src/db/index.ts` | The fresh-database schema; the connection and migrations |

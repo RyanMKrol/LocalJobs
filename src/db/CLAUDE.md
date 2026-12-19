@@ -21,7 +21,7 @@ site.
 | `store/usage.ts` | The per-job spend meter (`job_usage`) |
 | `store/workflows.ts` | Workflow definitions, workflow runs, the progress roll-up, framework logs |
 | `store/services.ts` | Service definitions, the rate and quota meter, consumers, the response cache |
-| `store/admin.ts` | The stale-override audit, output reset, definition deletes, run-history retention, deleting a display-only ledger |
+| `store/admin.ts` | The stale-override audit, output reset, definition deletes, run-history and log retention, deleting a display-only ledger |
 | `store/artifacts.ts` | `run_inputs` and `run_artifacts`: what each stage was handed and committed, per run |
 
 ### A transaction that reads before it writes must be `.immediate()`
@@ -234,13 +234,26 @@ missing-seasons notify job (`PLEX_SEASONS_JOB`, keyed `<tmdbId>::S<n>` through
 
 ## Retention
 
-`work_item_runs`, `run_artifacts` and `run_inputs` gain rows on every run with no natural bound (a
-library-wide workflow adds tens of thousands a day). A daily sweep in the daemon
-(`src/engine/retention.ts`, calling `pruneRunHistoryChunk`) removes them for runs that started
-more than `LOCALJOBS_RUN_HISTORY_KEEP_DAYS` (90) ago, always keeping each workflow's most recent
-`LOCALJOBS_RUN_HISTORY_KEEP_RUNS` (20) runs and anything still running. It deletes in 5,000-row
-chunks so no job is blocked for long. Runs, their logs and `work_items` are never trimmed: an old
-run keeps its status, stages, timings and logs and loses only its Inputs & Outputs lists.
+Two daily sweeps run in the daemon (`src/engine/retention.ts`), one after the other. Both delete
+in 5,000-row chunks so no job is blocked for long, and both leave the runs themselves and
+`work_items` alone.
+
+- **Per-run Inputs & Outputs** (`pruneRunHistoryChunk`). `work_item_runs`, `run_artifacts` and
+  `run_inputs` gain rows on every run with no natural bound (a library-wide workflow adds tens of
+  thousands a day). They are removed for runs that started more than
+  `LOCALJOBS_RUN_HISTORY_KEEP_DAYS` (90) ago, always keeping each workflow's most recent
+  `LOCALJOBS_RUN_HISTORY_KEEP_RUNS` (20) runs and anything still running.
+- **Log lines** (`pruneOldLogsChunk`). `run_logs` and `workflow_run_logs` lines written more than
+  `LOCALJOBS_LOG_KEEP_DAYS` (42, six weeks) ago are removed, always keeping the logs of each
+  workflow's most recent `LOCALJOBS_LOG_KEEP_RUNS` (5) runs. `run_logs` grew by about a million
+  lines a month and had reached 6.5 million before this existed.
+
+So an old run keeps its status, stages, timings and recorded errors. It loses its Inputs &
+Outputs lists after 90 days and its line-by-line log after six weeks.
+
+Deleting rows frees pages inside the file for reuse; it does not shrink `data/jobs.db`. To give
+the space back to the disk, run `VACUUM` by hand while no workflow is running (it holds the write
+lock for a minute or two): `sqlite3 data/jobs.db 'PRAGMA busy_timeout=60000; VACUUM;'`.
 
 ## Meters
 

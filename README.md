@@ -69,7 +69,7 @@ for a second and you get told, rather than quietly getting two.
 see what a change does before letting it loose on the whole library.
 
 **Everything is inspectable.** Live logs stream as jobs run, every past run is kept
-with its output, and the dashboard shows what each step produced. Every step of
+(its line-by-line log for six weeks), and the dashboard shows what each step produced. Every step of
 every run records how it ended and why: ran, had nothing to do, was skipped because
 an earlier step failed, never started because the run was cancelled.
 

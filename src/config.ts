@@ -185,6 +185,14 @@ export const config = {
   /** …and always for each workflow's most recent N runs, however old. */
   runHistoryKeepRuns: Number(process.env.LOCALJOBS_RUN_HISTORY_KEEP_RUNS ?? 20),
 
+  /**
+   * Retention for log lines (a stage's log and the workflow's framework log): kept
+   * for this many days (six weeks)…
+   */
+  logKeepDays: Number(process.env.LOCALJOBS_LOG_KEEP_DAYS ?? 42),
+  /** …and always for each workflow's most recent N runs, however old. */
+  logKeepRuns: Number(process.env.LOCALJOBS_LOG_KEEP_RUNS ?? 5),
+
   /** Absolute path to the child job-runner entrypoint. */
   runJobScript: resolve(__dirname, 'runJob.ts'),
 };

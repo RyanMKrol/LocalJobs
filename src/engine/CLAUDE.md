@@ -50,7 +50,7 @@ every hour.
 | `resume.ts` | `planResume`: which stages of an earlier run can be reused, and why each of the others runs again |
 | `reporting.ts` | A stage's (or the whole workflow's) Inputs & Outputs for one run, from what the engine recorded: `stageIo`, `artifactItems`, `latestProductArtifacts` |
 | `items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | The item loop and snapshot ledger; save-then-mark; atomic file helpers; SHA-256 of a file and a listing fingerprint for a directory |
-| `retention.ts`, `faults.ts` | The daily trim of old per-run detail; fault injection for a real run |
+| `retention.ts`, `faults.ts` | The daily trim of old per-run detail and old log lines; fault injection for a real run |
 | `testing/` | `context.ts`, `fixture-host.ts`, `fixture-runner.ts`, `scenario.ts` |
 | `scenarios/` | Fixture workflows and the tests that run them end to end |
 
@@ -265,6 +265,6 @@ unfindable input (a perfume with no Fragrantica page) made every scheduled run b
 ## Housekeeping
 
 `retention.ts` runs a daily sweep in the daemon that trims the per-run I/O detail of old runs
-(see "Retention" in `src/db/CLAUDE.md`). `faults.ts` reads `data/engine-faults.json` to make a
+(after 90 days) and their log lines (after six weeks). See "Retention" in `src/db/CLAUDE.md`. `faults.ts` reads `data/engine-faults.json` to make a
 named stage misbehave on a real run and does nothing when the file is absent (README, "Proving a
 failure on a real run").
