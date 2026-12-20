@@ -4,7 +4,7 @@ import { callService } from '../../../core/services.js';
 import { createCheckpoint } from '../../../engine/checkpoint.js';
 import { writeJsonFile } from '../../../engine/fsjson.js';
 import type { JobContext } from '../../../core/types.js';
-import { capStatus, getWorkItem, isWorkItemDone, markWorkItem, recordUsage, workItemCounts } from '../../../db/store.js';
+import { capStatus, isWorkItemDone, markWorkItem, recordUsage, workItemCounts, nextItemAttempt } from '../../../db/store.js';
 import { placesConfig, resolveConfig } from '../config.js';
 import { collectResolvableCids, extractFeatureId } from '../parse.js';
 import type { IngestOutput, ResolvedFile, ResolvedPlace } from '../types.js';
@@ -105,7 +105,7 @@ export async function runResolve(ctx: JobContext): Promise<ResolvedFile> {
         break;
       }
       const place = todo[i];
-      const priorAttempts = getWorkItem(JOB_NAME, place.cid!)?.attempts ?? 0;
+      const priorAttempts = nextItemAttempt(JOB_NAME, place.cid!) - 1;
       const rec = await resolveOne(context, place.cid!, place.name, priorAttempts);
       resolved[place.cid!] = rec;
       recordUsage(JOB_NAME);

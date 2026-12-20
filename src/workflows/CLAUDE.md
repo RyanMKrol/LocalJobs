@@ -89,7 +89,8 @@ In order, it:
 2. skips items the ledger says are done
 3. attempts each one with an `i/N` log line and progress
 4. records what the handler returns as the item's detail
-5. records a thrown error as a failed item, counts the attempt, and carries on
+5. records a thrown error as a failed item, counts the attempt (one per run, however many
+   times the stage is retried in it), and carries on
 6. keeps the diagnostics of a thrown `ItemFailure(message, detail)` on the failed row
 7. stops gracefully on `softStop(reason)` or a `SoftStopError` (a service's `QuotaExceededError`
    is one, so it needs no handling)
@@ -131,6 +132,11 @@ Counting an item that used up its attempts as done is deliberate: some items can
 (a saved place that has closed, a perfume with no page), and the owner decided in December 2026
 that such an item must not mark every later run as a problem. A run that only has given-up
 items left settles as usual.
+
+An item's attempts are counted one per run, not one per try: a stage that is retried within a
+run tries its failed items again without using up their budget, so "up to four attempts" means
+four separate runs. A hand-written loop gets the number from `nextItemAttempt(jobName, itemKey)`
+(`eachItem` does it for you).
 The mechanics (per-run snapshots, lineage, limited-run selection, stuck and ignored items) are in
 `src/db/CLAUDE.md`.
 

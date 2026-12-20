@@ -128,12 +128,6 @@ Open as of 2026-12-20 (delete a line when it is dealt with):
 - `plex-poster-backup` ended `partial` on 20 December: `plex-posters-record` timed out three
   times while listing the archive folder, and directory listings on both NAS shares were slow
   that day. No snapshot was written that week. The cause is not known.
-- Nothing on the Mac is backed up: Time Machine has no destination, so `data/jobs.db` and each
-  workflow's `data/` folder (the places `data/keep` results that were paid for, every
-  `data/archive`) exist on one disk only.
-- A failing item uses up all its attempts in one run, minutes apart, because each retry of the
-  stage counts as an attempt (15 places and one more on 20 December). A provider that is down
-  for an hour would have its items given up for good in one night.
 - One title that Plex cannot read fails `plex-language-discover`, and the retry repeats the
   whole library walk (three times between 19 November and 16 December).
 - Most item-loop stages still write their loop by hand; only perfumes uses `eachItem`.

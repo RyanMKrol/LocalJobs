@@ -1,5 +1,5 @@
 import type { JobContext } from '../../../core/types.js';
-import { getWorkItem, isWorkItemDone, markWorkItem } from '../../../db/store.js';
+import { isWorkItemDone, markWorkItem, nextItemAttempt } from '../../../db/store.js';
 import { callService, QuotaExceededError } from '../../../core/services.js';
 import { buildCandidateLanguages, lookupLanguageDetail } from '../lib.js';
 import type { DiscoverDetail, ResolveDetail } from '../types.js';
@@ -40,7 +40,7 @@ export async function runResolve(ctx: JobContext, opts: TmdbLookupOverrides = {}
   for (let i = 0; i < todo.length; i++) {
     const { itemKey, detail } = todo[i];
     const d = detail as DiscoverDetail;
-    const attempts = (getWorkItem(JOB_NAME, itemKey)?.attempts ?? 0) + 1;
+    const attempts = nextItemAttempt(JOB_NAME, itemKey);
     try {
       const info = await callService('tmdb', () => doLookupLanguageDetail(d.tmdbId, d.type), {
         cacheKey: `tmdb-language:${d.type}:${d.tmdbId}`,

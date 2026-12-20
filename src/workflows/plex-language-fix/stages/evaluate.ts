@@ -1,5 +1,5 @@
 import type { JobContext } from '../../../core/types.js';
-import { getWorkItem, isWorkItemDone, markWorkItem } from '../../../db/store.js';
+import { isWorkItemDone, markWorkItem, nextItemAttempt } from '../../../db/store.js';
 import { evaluatePart, fetchItemDetail } from '../lib.js';
 import type { DiscoverDetail, EvaluateDetail, ResolveDetail } from '../types.js';
 import { ledgerSuccessRows } from './ledger.js';
@@ -43,7 +43,7 @@ export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}
     const { itemKey, detail } = todo[i];
     const d = detail as DiscoverDetail;
     const resolveInfo = resolvedByKey.get(itemKey)!;
-    const attempts = (getWorkItem(JOB_NAME, itemKey)?.attempts ?? 0) + 1;
+    const attempts = nextItemAttempt(JOB_NAME, itemKey);
     try {
       const itemDetail = await doFetchItemDetail(d.itemRatingKey);
       const part = (itemDetail?.Media ?? []).flatMap((m) => m.Part ?? []).find((p) => p.id === d.partId);

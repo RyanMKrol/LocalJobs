@@ -1578,7 +1578,11 @@ console.log('  ✓ soft-stop skips are not forward progress; jobSoftStoppedThisR
 
   // Stuck = failed AND out of retries, across the workflow's member jobs.
   assert.equal(workflowStuckCount('tally-wf'), 0, 'one failed attempt is not yet stuck');
+  // A second failure in the SAME run is the same attempt (one is counted per run), so it is still not stuck...
   markWorkItem(TJOB, 'c', 'failed', { attempts: 4, workflowRunId: tRun });
+  assert.equal(workflowStuckCount('tally-wf'), 0, 'failing again in the same run does not use up the attempts');
+  // ...and a later run that fails it for the last time makes it stuck.
+  markWorkItem(TJOB, 'c', 'failed', { attempts: 4, workflowRunId: createWorkflowRun('tally-wf', 'schedule') });
   assert.equal(workflowStuckCount('tally-wf'), 1, 'a failed item at max attempts is stuck');
   assert.equal(workflowStuckCount('no-such-wf'), 0, 'an unknown workflow has no stuck items');
 }

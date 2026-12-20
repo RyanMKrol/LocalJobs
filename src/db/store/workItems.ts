@@ -25,6 +25,52 @@ export function getWorkItem(jobName: string, itemKey: string): WorkItemRow | und
     .get(jobName, itemKey) as WorkItemRow | undefined;
 }
 
+/** The workflow run and cycle a ledger write belongs to, read from the child's environment. */
+function currentRun(): { workflowRunId: string | null; cycle: number | null } {
+  return {
+    workflowRunId: process.env.LOCALJOBS_WORKFLOW_RUN_ID || null,
+    cycle: process.env.LOCALJOBS_RUN_CYCLE ? Number(process.env.LOCALJOBS_RUN_CYCLE) || null : null,
+  };
+}
+
+/**
+ * Whether this item has ALREADY been recorded as failed in the given workflow run
+ * (and cycle). True means a failure now is another try of the same attempt: the
+ * stage is being retried, minutes after the first try.
+ */
+function failedEarlierInRun(jobName: string, itemKey: string, workflowRunId: string | null, cycle: number | null): boolean {
+  if (!workflowRunId) return false;
+  const row = db.prepare('SELECT status, cycle FROM work_item_runs WHERE workflow_run_id = ? AND job_name = ? AND item_key = ?')
+    .get(workflowRunId, jobName, itemKey) as { status: string | null; cycle: number | null } | undefined;
+  return row?.status === 'failed' && (row.cycle ?? null) === cycle;
+}
+
+/**
+ * The attempt number to give an item that is about to be tried. Use this, not
+ * `(getWorkItem(...)?.attempts ?? 0) + 1`.
+ *
+ * ONE ATTEMPT IS COUNTED PER RUN. A stage that fails is retried by the engine a
+ * few seconds or minutes later, and each retry tries its failed items again. When
+ * every one of those counted, an item used up its whole budget (usually 4) inside
+ * a single run: on 20 December 2026, 15 saved places and one hotel were given up
+ * for good in minutes, and a provider that was down for an hour overnight would
+ * have had every item tried in that hour given up the same way. So a failure in
+ * a run where the item has already failed keeps the number it had. The budget is
+ * then spent over separate runs (for a nightly workflow, four nights), which is
+ * what "up to N attempts" was always meant to say.
+ *
+ * A cycle of a `repeatUntilStable` workflow counts as its own attempt: those are
+ * spaced out on purpose. Outside a workflow run (a script, a test with no run id)
+ * every try counts, as before.
+ */
+export function nextItemAttempt(jobName: string, itemKey: string): number {
+  const prior = getWorkItem(jobName, itemKey);
+  const attempts = prior?.attempts ?? 0;
+  if (prior?.status !== 'failed') return attempts + 1;
+  const { workflowRunId, cycle } = currentRun();
+  return failedEarlierInRun(jobName, itemKey, workflowRunId, cycle) ? Math.max(attempts, 1) : attempts + 1;
+}
+
 /**
  * All `success` rows for one job, full row including `detail` + `updated_at`.
  * Ordered by `item_key` for a deterministic iteration order. Used by consumers
@@ -178,7 +224,7 @@ function writeWorkItem(
   const detail = normalizedDetail === undefined ? null : JSON.stringify(normalizedDetail);
   const rootKey = resolveRootKey(jobName, itemKey, opts);
   const parentKey = opts.parentKey ?? null;
-  const attempts = opts.attempts ?? 1;
+  let attempts = opts.attempts ?? 1;
   const fromEnv = opts.workflowRunId === undefined;
   const workflowRunId = fromEnv ? (process.env.LOCALJOBS_WORKFLOW_RUN_ID || null) : opts.workflowRunId;
   const runId = opts.runId !== undefined ? opts.runId : fromEnv ? (process.env.LOCALJOBS_RUN_ID || null) : null;
@@ -200,6 +246,13 @@ function writeWorkItem(
   {
     const prior = db.prepare('SELECT status, attempts, detail FROM work_items WHERE job_name = ? AND item_key = ?')
       .get(jobName, itemKey) as { status: string; attempts: number; detail: string | null } | undefined;
+    // One attempt is counted per run (see `nextItemAttempt`). This is the backstop
+    // for a stage that still works the number out by hand: a second failure of the
+    // same item in the same run and cycle cannot raise the count.
+    if (status === 'failed' && prior?.status === 'failed' && attempts > prior.attempts
+        && failedEarlierInRun(jobName, itemKey, workflowRunId ?? null, cycle)) {
+      attempts = prior.attempts;
+    }
     const changed = !prior || prior.status !== status || prior.attempts !== attempts || prior.detail !== detail;
     const outcome: WorkItemWrite = !prior ? 'added' : changed ? 'changed' : 'unchanged';
 

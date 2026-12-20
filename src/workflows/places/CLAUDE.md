@@ -40,7 +40,8 @@ not a spend cap. Writes `data/out/resolved.json`. Paced by `PLACES_RESOLVE_DELAY
 
 Its ledger is keyed by CID: `success` with `{ name, placeId }`, or `failed`
 with the resolve status and error, retried on later runs up to
-`PLACES_RESOLVE_MAX_ATTEMPTS` (default 4). `PLACES_RESOLVE_LIMIT` caps one run.
+`PLACES_RESOLVE_MAX_ATTEMPTS` (default 4), counted one per run (`src/db/CLAUDE.md`), so a place
+is given up after failing on four separate nights. `PLACES_RESOLVE_LIMIT` caps one run.
 The run fails at the end if any place failed to resolve.
 
 **This is the workflow's root stage — `resolveInputKeys()` derives its input keys

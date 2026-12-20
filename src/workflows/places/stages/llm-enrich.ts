@@ -4,7 +4,7 @@ import { writeFileAtomic, writeJsonFile } from '../../../engine/fsjson.js';
 import { join } from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import type { JobContext } from '../../../core/types.js';
-import { getWorkItem, isWorkItemDone, markWorkItem, serviceCallsThisMonth, serviceCallsToday, workItemCounts } from '../../../db/store.js';
+import { isWorkItemDone, markWorkItem, serviceCallsThisMonth, serviceCallsToday, workItemCounts, nextItemAttempt } from '../../../db/store.js';
 import { QuotaExceededError, callService, getServiceDef, isPermanentProviderFailure } from '../../../core/services.js';
 import { llmConfig, placesConfig } from '../config.js';
 import { keptIds, readKept, writeKept, type KeptProfile } from '../kept.js';
@@ -158,7 +158,7 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
     // Day/month spend is enforced by the 'gemini' service quota inside callService
     // below (a hit quota throws QuotaExceededError → graceful stop).
     const place = todo[i];
-    const attempts = (getWorkItem(JOB_NAME, place.placeId)?.attempts ?? 0) + 1;
+    const attempts = nextItemAttempt(JOB_NAME, place.placeId);
     const name = displayName(place);
 
     try {

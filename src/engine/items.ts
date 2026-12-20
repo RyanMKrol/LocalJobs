@@ -7,7 +7,7 @@
 // wrong or left out (failures swallowed, attempts never counted, an item marked
 // done before its data was saved). `eachItem` is that loop, once, so the rules are
 // mechanical rather than a convention each stage must remember.
-import { getWorkItem, isWorkItemDone, listSuccessWorkItems, markWorkItem, markWorkItems, pruneSnapshotRows } from '../db/store.js';
+import { isWorkItemDone, listSuccessWorkItems, markWorkItem, markWorkItems, nextItemAttempt, pruneSnapshotRows } from '../db/store.js';
 import { createCheckpoint } from './checkpoint.js';
 import type { LedgerRowValue } from './ports.js';
 import type { JobContext } from './types.js';
@@ -192,7 +192,7 @@ export async function eachItem<T>(
     for (let i = 0; i < total; i++) {
       const item = todo[i];
       const key = opts.key(item);
-      const attempt = (getWorkItem(ledger, key)?.attempts ?? 0) + 1;
+      const attempt = nextItemAttempt(ledger, key);
       const where = `[${i + 1}/${total}]`;
 
       const stopSoftly = (reason: string) => {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createCheckpoint } from '../../../engine/checkpoint.js';
 import { writeJsonFile } from '../../../engine/fsjson.js';
 import type { JobContext } from '../../../core/types.js';
-import { getWorkItem, isWorkItemDone, markWorkItem, serviceCallsThisMonth, serviceCallsToday, workItemCounts } from '../../../db/store.js';
+import { isWorkItemDone, markWorkItem, serviceCallsThisMonth, serviceCallsToday, workItemCounts, nextItemAttempt } from '../../../db/store.js';
 import { QuotaExceededError, callService, getServiceDef, isPermanentProviderFailure } from '../../../core/services.js';
 import { enrichConfig, placesConfig } from '../config.js';
 import { hasKept, keptIds, readKept, writeKept, type KeptPlaceDetails } from '../kept.js';
@@ -144,7 +144,7 @@ export async function runEnrich(ctx: JobContext): Promise<void> {
     // callService below (a hit quota throws QuotaExceededError → graceful stop).
     const place = todo[i];
     const placeId = place.placeId!; // guaranteed non-null by the resolvedOk filter
-    const attempts = (getWorkItem(JOB_NAME, placeId)?.attempts ?? 0) + 1;
+    const attempts = nextItemAttempt(JOB_NAME, placeId);
     // Route the paid call through the shared 'google-places' service (rate + quota
     // enforced across all jobs). A hit service quota is a graceful stop.
     // Paid for already? Then use the kept response and call nothing.

@@ -119,6 +119,23 @@ changed the item or only re-recorded an identical row (then the detail is not st
 run page is built from these rows, so an old run shows what it recorded and only changed items
 are listed. Pass `from: { job, key? }` on a stage that turns one ledger item into another.
 
+### One attempt is counted per run
+
+An item's `attempts` goes up at most once per workflow run (once per cycle, for a
+`repeatUntilStable` workflow). The engine retries a failed stage seconds or minutes later, and
+each retry tries the stage's failed items again. When every one of those counted, an item used
+up its whole budget inside one run: on 20 December 2026, 15 saved places and one hotel were
+given up for good within minutes of first failing, and an hour's outage at a provider would have
+done the same to every item tried in that hour. The budget is now spent over separate runs,
+four nights for a nightly workflow with the usual four attempts.
+
+- `nextItemAttempt(jobName, itemKey)` gives the number to record for an item about to be tried.
+  It is the old number when the item has already failed in this run and cycle (it reads the
+  per-run row above), and one more otherwise. Use it, not `(getWorkItem(...)?.attempts ?? 0) + 1`.
+- `markWorkItem` enforces the same thing as a backstop: a `failed` mark for an item that has
+  already failed in this run cannot raise the count, whatever number the caller passes.
+- Outside a workflow run (a script, a test with no run id) every failure counts.
+
 ### Stored paths are relative
 
 `markWorkItem` runs `detail.markdown` and `detail.path` through `toStoredPath` before saving, so
