@@ -125,15 +125,17 @@ Three things that catch people out:
 
 Open as of 2026-12-20 (delete a line when it is dealt with):
 
-- Gemini prepayment credits were depleted, so the last stage of `places` failed every night (HTTP
-  402) and the run was `partial` from 27 October. Only the owner can top them up. Not yet known
-  whether they have been: from 19 December the run stopped earlier, at 15 places that cannot be
-  resolved, and those used up their attempts on the 20th.
 - `plex-poster-backup` ended `partial` on 20 December: `plex-posters-record` timed out three
   times while listing the archive folder, and directory listings on both NAS shares were slow
   that day. No snapshot was written that week. The cause is not known.
-- `plex-rename-plan` re-logs all 28,000 files every day (about 850,000 log lines a month), and
-  `plex-library-guard` alerts on `plex-rename`'s own renames.
+- Nothing on the Mac is backed up: Time Machine has no destination, so `data/jobs.db` and each
+  workflow's `data/` folder (the places `data/keep` results that were paid for, every
+  `data/archive`) exist on one disk only.
+- A failing item uses up all its attempts in one run, minutes apart, because each retry of the
+  stage counts as an attempt (15 places and one more on 20 December). A provider that is down
+  for an hour would have its items given up for good in one night.
+- One title that Plex cannot read fails `plex-language-discover`, and the retry repeats the
+  whole library walk (three times between 19 November and 16 December).
 - Most item-loop stages still write their loop by hand; only perfumes uses `eachItem`.
 
 ## What this project is
