@@ -416,6 +416,10 @@ Code:
   `isPermanentProviderFailure`. (`src/services/CLAUDE.md`)
 - **Job resources are job-local** (`src/workflows/<name>/data/`, gitignored), output files live
   under `data/out/`, and the repo holds no absolute paths to other folders on the machine.
+- **A reset archives, it never deletes output.** "Clear output data" moves a workflow's `data/out`
+  and ledger rows to `data/archive/<timestamp>/`. A stage that pays per item also keeps what it
+  paid for outside `data/out` and reuses it, so a reset never costs a second call.
+  (`src/api/CLAUDE.md`, `src/workflows/places/CLAUDE.md`)
 - **All SQL goes through `src/db/store/`.** A transaction that reads before it writes must be
   `.immediate()`. `schema.sql` must never index or constrain a column that a migration adds.
   (`src/db/CLAUDE.md`)

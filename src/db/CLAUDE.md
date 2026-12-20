@@ -275,6 +275,11 @@ under SQLite's 999-variable limit. It keeps the definition tables (`workflows`, 
 `workflow_jobs`), every user-owned setting and override, and `service_usage` (lifetime call counts
 are never erased). The file side of the reset is in `src/api/CLAUDE.md`.
 
+The ledger rows are not lost: the reset endpoint reads them with `workflowLedgerRows` and writes
+them into the workflow's `data/archive/<timestamp>/ledger.json` before it calls
+`resetWorkflowOutput`. `restoreLedgerRows` puts archived rows back with `INSERT OR IGNORE`, so a
+row that exists now is never overwritten. Run history and logs are not archived.
+
 ## Manual scripts that change the database
 
 All are run by hand from the main checkout, never scheduled, and safe to re-run. The Plex repair
@@ -287,6 +292,7 @@ and undo scripts are documented in their own workflows' `CLAUDE.md`.
 | `scripts/cleanup-legacy-display-rows.ts` | Deletes the whole ledger of each listed job whose rows existed only to be displayed and whose stage now declares its output. Dry-run by default, `--apply` to delete. Add a job to its list when you remove such a ledger |
 | `scripts/cleanup-listens-spotify.ts` | Removes the rows of the retired `listens-*` workflows and the `spotify` service |
 | `scripts/cleanup-stocks.ts` | Removes the rows of the retired `stocks-sync` and `stock-digest` workflows, their jobs and their four services. Dry-run by default, `--apply` to delete |
+| `scripts/restore-workflow-archive.ts` | Puts back the files and ledger rows that "Clear output data" archived, adding only what is missing now. Dry-run by default, `--apply` to restore |
 
 ## User-owned columns on `workflows`
 

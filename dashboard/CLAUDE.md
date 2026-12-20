@@ -228,7 +228,8 @@ The structure-only graph on `/workflows/[name]` has the same padlocks with no st
   and the read view shows "Unlimited"), Notifications and Enabled (click to toggle, no Save).
 - A "Waits for" row lists the workflow's `after`.
 - Danger zone: "Clear output data", disabled while a run is active, confirmed through the native
-  dialog, with a green success line or a red error after the call.
+  dialog, with a green success line or a red error after the call. The ledger and the output
+  files are archived, not deleted (`src/api/CLAUDE.md`), and the success line says where.
 - A failed, partial or cancelled run's page has "Resume from here" (not for a `repeatUntilStable`
   workflow).
 

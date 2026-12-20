@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join as joinPath, relative as relativePath, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -47,6 +47,7 @@ import {
   orphanedWorkItems,
   pruneOrphanedWorkItems,
   resetWorkflowOutput,
+  workflowLedgerRows,
   serviceCacheCounts,
   listServiceCacheRows,
   clearServiceCache,
@@ -123,6 +124,18 @@ export function isWithin(parent: string, child: string): boolean {
  * Imports are cheap (already cached) — this is a filesystem walk + map-lookup.
  */
 export async function findWorkflowDataOut(workflowName: string): Promise<string | null> {
+  const dataDir = await findWorkflowDataDir(workflowName, true);
+  return dataDir ? joinPath(dataDir, 'out') : null;
+}
+
+/**
+ * The `data/` folder next to the named workflow's manifest, or null when no
+ * manifest declares that name. With `needsOut`, only a folder that has an `out`
+ * inside it counts (what `findWorkflowDataOut` wants); without it the folder is
+ * returned whether or not it exists yet, which is what a reset needs to archive
+ * the ledger of a workflow that writes no files.
+ */
+export async function findWorkflowDataDir(workflowName: string, needsOut = false): Promise<string | null> {
   const isWfFile = (f: string) => f.endsWith('.workflow.ts') || f.endsWith('.workflow.js');
   function walkForWfFiles(dir: string): string[] {
     const out: string[] = [];
@@ -140,18 +153,101 @@ export async function findWorkflowDataOut(workflowName: string): Promise<string 
     try {
       const mod = await import(pathToFileURL(file).href) as { default?: { name?: string } };
       if (mod.default?.name === workflowName) {
-        const candidate = joinPath(dirname(file), 'data', 'out');
+        const candidate = joinPath(dirname(file), 'data');
         // Validate the candidate is within WORKFLOWS_ROOT (it always should be, but be explicit).
         if (!isWithin(WORKFLOWS_ROOT, resolvePath(candidate))) continue;
-        if (existsSync(candidate)) return candidate;
+        if (!needsOut || existsSync(joinPath(candidate, 'out'))) return candidate;
       }
     } catch { /* skip import errors */ }
   }
   return null;
 }
 
+/** What `archiveWorkflowOutput` did. */
+export interface ArchiveResult {
+  /** The archive folder, or null when there was nothing to archive. */
+  archiveDir: string | null;
+  /** Top-level entries moved out of data/out. */
+  filesMoved: number;
+  /** Ledger rows written to ledger.json. */
+  ledgerRows: number;
+}
+
 /**
- * Delete all children of `outDir` without removing the directory itself.
+ * Move a workflow's output aside instead of deleting it: everything in
+ * `<data>/out` goes to `<data>/archive/<stamp>/out`, and the ledger rows that the
+ * reset is about to delete are written to `<data>/archive/<stamp>/ledger.json`,
+ * with a `manifest.json` saying what the folder is.
+ *
+ * This is what "Clear output data" does to files and the ledger. Nothing in the
+ * framework reads `data/archive`, so to the workflow the output is gone and the
+ * next run starts from nothing, but the owner can always get back to what was
+ * there (`scripts/restore-workflow-archive.ts`). Nothing ever deletes an archive.
+ *
+ * `dataDir` must be a `data` folder inside the workflows tree; anything else is
+ * refused (nothing moved, nothing written). When there are no files and no
+ * ledger rows, no archive folder is made. Throws if a move or a write fails, and
+ * the caller then leaves the database alone. Exported for testing.
+ */
+export function archiveWorkflowOutput(
+  dataDir: string,
+  opts: { workflowName: string; ledger: unknown[]; jobNames: string[]; now?: Date },
+): ArchiveResult {
+  const none: ArchiveResult = { archiveDir: null, filesMoved: 0, ledgerRows: 0 };
+  if (!isWithin(WORKFLOWS_ROOT, resolvePath(dataDir))) return none; // safety: must stay within the workflows tree
+  if (!dataDir.endsWith(`${sep}data`)) return none;                 // safety: must be a genuine data dir
+  const outDir = joinPath(dataDir, 'out');
+  let entries: string[] = [];
+  try { entries = readdirSync(outDir); } catch { /* no data/out: only the ledger to archive */ }
+  if (entries.length === 0 && opts.ledger.length === 0) return none;
+
+  const stamp = (opts.now ?? new Date()).toISOString().replace(/[:.]/g, '-');
+  let archiveDir = joinPath(dataDir, 'archive', stamp);
+  for (let n = 2; existsSync(archiveDir); n++) archiveDir = joinPath(dataDir, 'archive', `${stamp}-${n}`);
+  mkdirSync(joinPath(archiveDir, 'out'), { recursive: true });
+
+  // The ledger first: it is small, and if it cannot be written nothing has moved yet.
+  writeFileSync(joinPath(archiveDir, 'ledger.json'), JSON.stringify(opts.ledger, null, 1));
+  writeFileSync(joinPath(archiveDir, 'manifest.json'), JSON.stringify({
+    workflow: opts.workflowName,
+    archivedAt: (opts.now ?? new Date()).toISOString(),
+    reason: 'Clear output data',
+    jobNames: opts.jobNames,
+    ledgerRows: opts.ledger.length,
+    files: entries,
+    restore: 'npx tsx scripts/restore-workflow-archive.ts <this folder> [--apply]',
+  }, null, 2));
+
+  for (const entry of entries) {
+    const from = joinPath(outDir, entry);
+    const to = joinPath(archiveDir, 'out', entry);
+    try {
+      renameSync(from, to);
+    } catch (e) {
+      // `out` on another volume than `archive` (a symlinked folder): copy, then remove.
+      if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+      cpSync(from, to, { recursive: true });
+      rmSync(from, { recursive: true, force: true });
+    }
+  }
+  return { archiveDir, filesMoved: entries.length, ledgerRows: opts.ledger.length };
+}
+
+/** Archive a workflow's files and ledger rows, just before a reset clears them. */
+async function archiveBeforeReset(workflowName: string): Promise<ArchiveResult> {
+  const dataDir = await findWorkflowDataDir(workflowName);
+  if (!dataDir) return { archiveDir: null, filesMoved: 0, ledgerRows: 0 }; // no manifest on disk (a retired or test definition)
+  return archiveWorkflowOutput(dataDir, {
+    workflowName,
+    ledger: workflowLedgerRows(workflowName),
+    jobNames: getWorkflowJobs(workflowName).map((m) => m.job_name),
+  });
+}
+
+/**
+ * Delete all children of `outDir` without removing the directory itself. No
+ * longer what a reset does (it archives, see above); kept for its own tests and
+ * for callers that really mean to delete.
  * Validates that `outDir` is within WORKFLOWS_ROOT and contains `data/out` in its
  * path before touching anything. Returns the number of top-level entries removed.
  * Safe to call when the directory doesn't exist (returns 0). Exported for testing.
@@ -1531,7 +1627,7 @@ const routes: Route[] = [
       const body = await readBody(req);
       const force = body.force === true;
       const results: Array<
-        | { name: string; status: 'reset'; certified: boolean; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null }
+        | { name: string; status: 'reset'; certified: boolean; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null; archivedTo: string | null }
         | { name: string; status: 'skipped'; reason: string }
       > = [];
       for (const wf of listWorkflows()) {
@@ -1544,8 +1640,16 @@ const routes: Route[] = [
           continue;
         }
         const outDir = await findWorkflowDataOut(wf.name);
+        // Archive first (files and ledger rows), then clear the database: if the
+        // archive cannot be written, nothing is deleted.
+        let archived: ArchiveResult;
+        try {
+          archived = await archiveBeforeReset(wf.name);
+        } catch (e) {
+          results.push({ name: wf.name, status: 'skipped', reason: `could not archive its output, so nothing was cleared: ${e instanceof Error ? e.message : e}` });
+          continue;
+        }
         const result = resetWorkflowOutput(wf.name);
-        const filesRemoved = outDir ? deleteDataOutContents(outDir) : 0;
         results.push({
           name: wf.name,
           status: 'reset',
@@ -1553,8 +1657,9 @@ const routes: Route[] = [
           itemsDeleted: result.itemsDeleted,
           runsDeleted: result.runsDeleted,
           wfRunsDeleted: result.wfRunsDeleted,
-          filesRemoved,
+          filesRemoved: archived.filesMoved,
           outDir: outDir ? relativePath(WORKFLOWS_ROOT, outDir) : null,
+          archivedTo: archived.archiveDir ? relativePath(WORKFLOWS_ROOT, archived.archiveDir) : null,
         });
       }
       const resetCount = results.filter((r) => r.status === 'reset').length;
@@ -1597,11 +1702,18 @@ const routes: Route[] = [
       // Find the workflow's data/out directory before clearing the DB (the directory
       // lookup uses cached module imports, so it's cheap and doesn't affect the DB).
       const outDir = await findWorkflowDataOut(name);
-      // Perform the DB reset in a single transaction.
+      // Archive first: the ledger rows and everything in data/out are moved to
+      // data/archive/<stamp>. If that fails, nothing is deleted.
+      let archived: ArchiveResult;
+      try {
+        archived = await archiveBeforeReset(name);
+      } catch (e) {
+        return json(res, 500, { error: `could not archive the output of "${name}", so nothing was cleared: ${e instanceof Error ? e.message : e}` });
+      }
+      // Then the DB reset, in a single transaction.
       const result = resetWorkflowOutput(name);
-      // Delete filesystem artifacts (data/out/**) if the directory was found.
-      const filesRemoved = outDir ? deleteDataOutContents(outDir) : 0;
-      console.log(`[api] reset-output "${name}": ${result.itemsDeleted} items, ${result.runsDeleted} runs, ${result.wfRunsDeleted} wf-runs, ${filesRemoved} fs entries`);
+      const filesRemoved = archived.filesMoved;
+      console.log(`[api] reset-output "${name}": ${result.itemsDeleted} items, ${result.runsDeleted} runs, ${result.wfRunsDeleted} wf-runs, ${filesRemoved} fs entries, archived to ${archived.archiveDir ?? '(nothing to archive)'}`);
       return json(res, 200, {
         ok: true,
         jobNames: result.jobNames,
@@ -1610,6 +1722,7 @@ const routes: Route[] = [
         wfRunsDeleted: result.wfRunsDeleted,
         filesRemoved,
         outDir: outDir ? relativePath(WORKFLOWS_ROOT, outDir) : null,
+        archivedTo: archived.archiveDir ? relativePath(WORKFLOWS_ROOT, archived.archiveDir) : null,
       });
     },
   },

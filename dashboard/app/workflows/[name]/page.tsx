@@ -220,10 +220,11 @@ export default function WorkflowDetail({ params }: { params: Promise<{ name: str
   async function resetOutput() {
     const msg =
       `Clear all output data for "${name}"?\n\n` +
-      `This permanently deletes:\n` +
+      `This moves into the workflow's data/archive folder (it can be put back):\n` +
       `  • Work item ledger (re-runs from scratch next time)\n` +
-      `  • All run history and logs\n` +
       `  • Output files (data/out/**)\n\n` +
+      `This permanently deletes:\n` +
+      `  • All run history and logs\n\n` +
       `This will NOT touch:\n` +
       `  • Input data (data/raw/**)\n` +
       `  • Workflow settings (schedule, concurrency, enabled)\n\n` +
@@ -234,7 +235,7 @@ export default function WorkflowDetail({ params }: { params: Promise<{ name: str
     setResetErr(null);
     try {
       const r = await api.resetWorkflowOutput(name);
-      setResetResult(`Cleared: ${r.itemsDeleted} ledger rows, ${r.runsDeleted} job runs, ${r.wfRunsDeleted} workflow runs, ${r.filesRemoved} output file entries.`);
+      setResetResult(`Cleared: ${r.itemsDeleted} ledger rows, ${r.runsDeleted} job runs, ${r.wfRunsDeleted} workflow runs, ${r.filesRemoved} output file entries.${r.archivedTo ? ` Ledger and files archived to ${r.archivedTo}.` : ''}`);
     } catch (e) {
       setResetErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -525,7 +526,8 @@ export default function WorkflowDetail({ params }: { params: Promise<{ name: str
           <div style={{ flex: 1, minWidth: 220 }}>
             <strong>Clear output data</strong>
             <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
-              Deletes run history, the work item ledger, and output files (<code>data/out/**</code>).
+              Deletes run history, and moves the work item ledger and output files (<code>data/out/**</code>)
+              into the workflow&apos;s <code>data/archive</code> folder, where nothing reads them but they can be put back.
               Input data (<code>data/raw</code>), settings, and service limits are preserved.
               The workflow re-processes everything from scratch on the next run.
             </p>

@@ -170,6 +170,51 @@ export interface WorkflowResetResult {
   wfRunsDeleted: number;
 }
 
+/** One `work_items` row exactly as stored: what a reset archives and a restore puts back. */
+export interface ArchivedLedgerRow {
+  job_name: string;
+  item_key: string;
+  status: string;
+  attempts: number;
+  detail: string | null;
+  created_at: string;
+  updated_at: string;
+  root_key: string | null;
+  parent_key: string | null;
+}
+
+/**
+ * Every ledger row of a workflow's member jobs, as stored. Read by the reset
+ * endpoint BEFORE it clears them, so the rows can be written into the archive.
+ */
+export function workflowLedgerRows(workflowName: string): ArchivedLedgerRow[] {
+  const jobNames = getWorkflowJobs(workflowName).map((m) => m.job_name);
+  if (jobNames.length === 0) return [];
+  const ph = jobNames.map(() => '?').join(',');
+  return db.prepare(
+    `SELECT job_name, item_key, status, attempts, detail, created_at, updated_at, root_key, parent_key
+       FROM work_items WHERE job_name IN (${ph}) ORDER BY job_name, item_key`,
+  ).all(...jobNames) as ArchivedLedgerRow[];
+}
+
+/**
+ * Put archived ledger rows back. A row whose (job, key) is already in the ledger
+ * is left exactly as it is: a restore never overwrites what a later run recorded.
+ * Returns how many rows were inserted. MANUAL ONLY (scripts/restore-workflow-archive.ts).
+ */
+export function restoreLedgerRows(rows: ArchivedLedgerRow[], chunk = 500): number {
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO work_items (job_name, item_key, status, attempts, detail, created_at, updated_at, root_key, parent_key)
+     VALUES (@job_name, @item_key, @status, @attempts, @detail, @created_at, @updated_at, @root_key, @parent_key)`,
+  );
+  let inserted = 0;
+  const write = db.transaction((batch: ArchivedLedgerRow[]) => {
+    for (const r of batch) inserted += insert.run(r).changes;
+  });
+  for (let i = 0; i < rows.length; i += chunk) write.immediate(rows.slice(i, i + chunk));
+  return inserted;
+}
+
 /**
  * Clear ALL output data for a workflow — scoped to its member jobs.
  * Deletes in a single transaction:
@@ -184,7 +229,8 @@ export interface WorkflowResetResult {
  * user settings (enabled/schedule/concurrency overrides, service limits), or
  * `service_usage` (a cross-workflow spend meter).
  *
- * Filesystem cleanup (the contents of data/out) is performed by the API layer after calling this.
+ * The API layer archives the ledger rows and the contents of data/out BEFORE calling this
+ * (see `archiveWorkflowOutput` in src/api/server.ts), so what this deletes can be put back.
  * MANUAL ONLY — never invoked from the run/schedule path.
  */
 export function resetWorkflowOutput(workflowName: string): WorkflowResetResult {

@@ -75,22 +75,50 @@ Every new column for one of these goes in `schema.sql` and in an additive migrat
 
 ## Clearing a workflow's output
 
-`POST /api/workflows/:name/reset-output` wipes a workflow's output so the next run starts from
+`POST /api/workflows/:name/reset-output` clears a workflow's output so the next run starts from
 scratch. It answers 409 while a run is active.
 
-- Cleared: the ledger, all member and workflow run history and logs, the per-run artifact and
-  input records (`resetWorkflowOutput`), and the contents of the workflow's `data/out/**`. The
-  `data/out` directory itself stays.
-- Kept: `data/raw/**`, `data/chrome-profile/`, `.env`, the definition tables, every user-owned
-  setting and override, and the `service_usage` spend meter.
+- Archived, not deleted: the ledger rows and the contents of the workflow's `data/out/**`. They
+  are moved to `data/archive/<timestamp>/` first (see below). The `data/out` directory itself
+  stays, empty.
+- Deleted for good: all member and workflow run history and logs, and the per-run artifact and
+  input records (`resetWorkflowOutput`).
+- Kept: `data/raw/**`, `data/chrome-profile/`, `data/archive/**`, any other folder under `data/`
+  (the places workflow's `data/keep`), `.env`, the definition tables, every user-owned setting and
+  override, and the `service_usage` spend meter.
 
-`findWorkflowDataOut` finds the folder by scanning `WORKFLOWS_ROOT` for `*.workflow.ts` and
-importing each to match on `default.name` (already in the module cache after startup).
-`deleteDataOutContents` has two path guards: the target must be inside `WORKFLOWS_ROOT`, and its
-path must contain `/data/out/`. Neither check alone is enough.
+### The archive
+
+A reset used to delete the files and the ledger. In August 2026 that sent about 660 saved places
+through Gemini a second time, because to the next runs every place looked new. So now nothing a
+reset removes from `data/out` or the ledger is lost:
+
+```
+<workflow>/data/archive/<timestamp>/out/**          everything that was in data/out, moved
+<workflow>/data/archive/<timestamp>/ledger.json     the work_items rows the reset deleted
+<workflow>/data/archive/<timestamp>/manifest.json   which workflow, when, how many rows, which files
+```
+
+`archiveWorkflowOutput` does it, and it runs BEFORE `resetWorkflowOutput`: if the archive cannot
+be written, the endpoint answers 500 and nothing is deleted. The response carries `archivedTo`
+(null when there was nothing to archive, in which case no folder is made). Nothing in the
+framework reads `data/archive`, so to the workflow the output is gone. Nothing deletes an archive
+either: clearing old ones is the owner's job, by hand.
+
+`scripts/restore-workflow-archive.ts <archive folder>` puts one back (dry run by default,
+`--apply` to act). It only adds: a file or a ledger row that exists now is left alone, so
+whatever a run produced since the reset wins. It does not bring back run history.
+
+`findWorkflowDataDir` finds the workflow's `data` folder by scanning `WORKFLOWS_ROOT` for
+`*.workflow.ts` and importing each to match on `default.name` (already in the module cache after
+startup); `findWorkflowDataOut` is the same with `/out`, and only when that exists.
+`archiveWorkflowOutput` has two path guards: the folder must be inside `WORKFLOWS_ROOT`, and it
+must be named `data`. `deleteDataOutContents` is no longer called by a reset; its guards are the
+same idea (inside `WORKFLOWS_ROOT`, and a path containing `/data/out/`).
 
 `POST /api/workflows/reset-output-all` does the same for every workflow. It skips certified ones
-unless the body is `{ force: true }`. Force never resets a workflow with an active run.
+unless the body is `{ force: true }`. Force never resets a workflow with an active run. A workflow
+whose archive cannot be written is skipped, with the reason, and nothing of it is cleared.
 `POST /api/cache/clear` empties the per-service response cache and is unrelated to output.
 
 ## Serving output files

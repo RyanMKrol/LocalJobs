@@ -750,10 +750,11 @@ export const api = {
   // The server's error text (already running, repeats in cycles, …) is surfaced as the thrown message.
   resumeWorkflowRun: (id: string) => postWithServerError<{ ok: boolean; resumedFrom: string }>(`/api/workflow-runs/${id}/resume`, {}),
   // Clear all output data for a workflow (T203): work_items + runs/logs + data/out/*.
+  // The ledger rows and the files are moved to data/archive/<stamp> (`archivedTo`), not deleted.
   // Preserves: input data (data/raw), chrome-profile, settings, definition tables.
   // Refuses while the workflow has an active run.
   resetWorkflowOutput: (name: string) =>
-    post<{ ok: boolean; jobNames: string[]; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null }>(
+    post<{ ok: boolean; jobNames: string[]; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null; archivedTo: string | null }>(
       `/api/workflows/${encodeURIComponent(name)}/reset-output`,
     ),
   // Bulk variant of resetWorkflowOutput (T322): runs the same reset across EVERY
@@ -768,7 +769,7 @@ export const api = {
       resetCount: number;
       skippedCount: number;
       results: Array<
-        | { name: string; status: 'reset'; certified: boolean; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null }
+        | { name: string; status: 'reset'; certified: boolean; itemsDeleted: number; runsDeleted: number; wfRunsDeleted: number; filesRemoved: number; outDir: string | null; archivedTo: string | null }
         | { name: string; status: 'skipped'; reason: string }
       >;
     }>('/api/workflows/reset-output-all', { force }),

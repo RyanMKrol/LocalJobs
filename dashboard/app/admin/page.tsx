@@ -103,7 +103,8 @@ export default function AdminPage() {
     if (force && !window.confirm(
       'Delete ALL workflow output, INCLUDING certified workflows?\n\n' +
       'This bypasses the certification guard and resets certified workflows too. ' +
-      'It cannot be undone. (Workflows with an active run are still skipped.)',
+      'Ledgers and output files are moved to each workflow\'s data/archive folder; run history is deleted for good. ' +
+      '(Workflows with an active run are still skipped.)',
     )) return;
     const setBusyFlag = force ? setForceBusy : setBusy;
     setBusyFlag(true);
@@ -321,12 +322,12 @@ export default function AdminPage() {
       <div className="panel" style={{ borderLeft: '3px solid var(--red)', padding: 18 }}>
         <strong>Delete all workflow output</strong>
         <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
-          This permanently deletes, for <strong>every workflow</strong>:
+          This clears, for <strong>every workflow</strong>:
         </p>
         <ul className="muted" style={{ fontSize: 13, margin: '4px 0' }}>
-          <li>Work item ledgers (every workflow re-runs from scratch next time)</li>
-          <li>All run history and logs</li>
-          <li>Output files (<code>data/out/**</code>) for all workflows</li>
+          <li>Work item ledgers (every workflow re-runs from scratch next time): moved to each workflow&apos;s <code>data/archive</code> folder</li>
+          <li>Output files (<code>data/out/**</code>) for all workflows: moved to the same archive folder</li>
+          <li>All run history and logs: deleted for good</li>
         </ul>
         <p className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>
           This will <strong>NOT</strong> touch:

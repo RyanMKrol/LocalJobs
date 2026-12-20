@@ -4,7 +4,7 @@
 // ephemeral real server exercises the CORS reflection and the 401 guard end-to-end.
 // `opts.isLoopback` lets us simulate a remote (non-loopback) caller without a second host.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -2298,6 +2298,88 @@ await test('GET /api/services/:name/consumers returns recorded consumers grouped
     } finally {
       rmSync(realDir, { recursive: true, force: true });
     }
+  });
+}
+
+// ── "Clear output data" archives: files and ledger rows are moved aside, not deleted ──
+// Same kind of fixture as T526 (a real folder under WORKFLOWS_ROOT, removed in a finally).
+{
+  const WORKFLOWS_ROOT_FOR_TEST = fileURLToPath(new URL('../workflows', import.meta.url));
+  const wfName = `archive-wf-${process.pid}`;
+  const jobName = `archive-job-${process.pid}`;
+  const realDir = join(WORKFLOWS_ROOT_FOR_TEST, `__archive-fixture-${process.pid}__`);
+  const outDir = join(realDir, 'data', 'out');
+
+  await test('POST reset-output moves data/out and the ledger rows into data/archive, and they can be put back', async () => {
+    const { getWorkItem, restoreLedgerRows } = await import('../db/store.js');
+    rmSync(realDir, { recursive: true, force: true });
+    try {
+      mkdirSync(join(outDir, 'markdown'), { recursive: true });
+      writeFileSync(join(realDir, 'real.workflow.ts'), `export default { name: ${JSON.stringify(wfName)} };\n`);
+      writeFileSync(join(outDir, 'results.json'), '{"paid":"for"}');
+      writeFileSync(join(outDir, 'markdown', 'a.md'), 'profile a');
+      syncJob({ name: jobName, run: async () => {} });
+      syncWorkflow({ name: wfName, jobs: [{ job: jobName }] });
+      markWorkItem(jobName, 'item-1', 'success', { attempts: 2, rootKey: 'root-1', detail: { name: 'One' }, workflowRunId: null });
+      markWorkItem(jobName, 'item-2', 'failed', { attempts: 4, workflowRunId: null });
+
+      let archivedTo = '';
+      await withServer({}, async (base) => {
+        const res = await fetch(`${base}/api/workflows/${wfName}/reset-output`, { method: 'POST' });
+        assert.equal(res.status, 200);
+        const body = await res.json() as { itemsDeleted: number; filesRemoved: number; archivedTo: string | null };
+        assert.equal(body.itemsDeleted, 2);
+        assert.equal(body.filesRemoved, 2, 'two top-level entries left data/out');
+        assert.ok(body.archivedTo, 'the response says where the archive is');
+        archivedTo = join(WORKFLOWS_ROOT_FOR_TEST, body.archivedTo!);
+      });
+
+      // To the workflow the output is gone...
+      assert.deepEqual(readdirSync(outDir), [], 'data/out is empty');
+      assert.equal(getWorkItem(jobName, 'item-1'), undefined, 'the ledger rows are gone');
+      // ...but all of it is in the archive.
+      assert.equal(dirname(dirname(archivedTo)), join(realDir, 'data'), 'the archive sits in data/archive/<stamp>');
+      assert.equal(readFileSync(join(archivedTo, 'out', 'results.json'), 'utf8'), '{"paid":"for"}');
+      assert.equal(readFileSync(join(archivedTo, 'out', 'markdown', 'a.md'), 'utf8'), 'profile a');
+      const rows = JSON.parse(readFileSync(join(archivedTo, 'ledger.json'), 'utf8')) as Array<{ job_name: string; item_key: string; status: string; attempts: number; root_key: string | null }>;
+      assert.deepEqual(rows.map((r) => `${r.item_key}:${r.status}:${r.attempts}`), ['item-1:success:2', 'item-2:failed:4']);
+      const manifest = JSON.parse(readFileSync(join(archivedTo, 'manifest.json'), 'utf8')) as { workflow: string; ledgerRows: number; files: string[] };
+      assert.equal(manifest.workflow, wfName);
+      assert.equal(manifest.ledgerRows, 2);
+      assert.deepEqual(manifest.files.sort(), ['markdown', 'results.json']);
+
+      // A row recorded since the reset is not overwritten by a restore; the rest come back as they were.
+      markWorkItem(jobName, 'item-2', 'success', { attempts: 1, workflowRunId: null });
+      assert.equal(restoreLedgerRows(rows as never), 1, 'only the missing row is inserted');
+      const back = getWorkItem(jobName, 'item-1')!;
+      assert.equal(`${back.status}:${back.attempts}:${back.root_key}`, 'success:2:root-1');
+      assert.equal(getWorkItem(jobName, 'item-2')!.status, 'success', 'the newer row wins');
+      assert.equal(restoreLedgerRows(rows as never), 0, 'a second restore adds nothing');
+
+      // A second reset with nothing left in data/out still archives the ledger, in its own folder.
+      await withServer({}, async (base) => {
+        const res = await fetch(`${base}/api/workflows/${wfName}/reset-output`, { method: 'POST' });
+        const body = await res.json() as { archivedTo: string | null; filesRemoved: number };
+        assert.equal(body.filesRemoved, 0);
+        assert.ok(body.archivedTo && join(WORKFLOWS_ROOT_FOR_TEST, body.archivedTo) !== archivedTo, 'each reset gets its own archive folder');
+      });
+      assert.equal(readdirSync(join(realDir, 'data', 'archive')).length, 2);
+      // And a reset with nothing at all to archive makes no folder.
+      await withServer({}, async (base) => {
+        const body = await (await fetch(`${base}/api/workflows/${wfName}/reset-output`, { method: 'POST' })).json() as { archivedTo: string | null };
+        assert.equal(body.archivedTo, null);
+      });
+      assert.equal(readdirSync(join(realDir, 'data', 'archive')).length, 2);
+    } finally {
+      rmSync(realDir, { recursive: true, force: true });
+    }
+  });
+
+  await test('archiveWorkflowOutput refuses a folder that is not a data dir inside the workflows tree', async () => {
+    const { archiveWorkflowOutput } = await import('./server.js');
+    const opts = { workflowName: 'x', ledger: [{ a: 1 }], jobNames: [] };
+    assert.equal(archiveWorkflowOutput(tmpdir(), opts).archiveDir, null, 'outside the workflows tree');
+    assert.equal(archiveWorkflowOutput(join(WORKFLOWS_ROOT_FOR_TEST, 'places'), opts).archiveDir, null, 'not a data dir');
   });
 }
 
