@@ -147,7 +147,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 23 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 24 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -176,6 +176,7 @@ The repo ships 23 worked-example workflows under `src/workflows/`. Each one's fu
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
 | vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes |
+| padel-alerts | `padel-alerts/` | Every five minutes: emails once per event when a watched padel session has a free place on sale |
 
 ## Architecture (how it fits together)
 

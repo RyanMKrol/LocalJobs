@@ -87,7 +87,7 @@ files that are half rebuilt.
 
 ## What it currently runs
 
-Twenty-two workflows, all included in this repo as working examples.
+Twenty-four workflows, all included in this repo as working examples.
 
 ### Looking after a Plex library
 
@@ -126,6 +126,7 @@ Twenty-two workflows, all included in this repo as working examples.
 | vercel-daily-redeploy | Ships a production deploy every third night, so a site can't quietly go stale. |
 | claude-warmer | Keeps a usage window warm, so the jobs that need it aren't cold when they run, and tells you when Claude has stopped working (an expired login, a lapsed subscription). |
 | overrides-audit | Reminds you about settings you changed in the dashboard weeks ago and forgot to make permanent. |
+| padel-alerts | Checks a padel club's timetable every five minutes and emails you, once per session, when one you want has a free place. |
 
 This repo is public. To keep a workflow of your own out of it, add its folder to
 `.gitignore`. Every workflow's `data/` folder is ignored already, and secrets live in
