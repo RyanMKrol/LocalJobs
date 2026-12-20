@@ -77,16 +77,66 @@ Responses are cached by the service for 22 hours. Credential:
 override `GEMINI_MODEL`, thinking level raised to `high` so it actually
 deliberates/searches rather than barely thinking) to write a prose summary per
 place, blending the Places API data with the owner's own saved-list
-name/notes (fed into the markdown as provenance/context only — never into the
+name/notes (fed into the markdown as provenance/context only, never into the
 LLM prompt). Spend governed by the shared `gemini` service quota, same
 `QuotaExceededError` soft-fail. Writes `data/out/llm-enriched.json` (its own
 store of the Gemini verdicts, keyed by `place_id`; no stage reads it and it is
 not a declared output) plus one markdown profile per place under
-`data/out/markdown/<slug>.md` (frontmatter + body, built inline, with no separate
-template file; the slug is made from the place name). Records `detail: { name,
-markdown: mdPath }` per item, keyed by `place_id` with `rootKey: cid`.
-`PLACES_LLM_RUN_LIMIT` caps one run and `PLACES_LLM_MAX_ATTEMPTS` (default 4)
-is the per-place retry budget. Credential: `GEMINI_API_KEY`.
+`data/out/markdown/` (frontmatter + body, built inline, with no separate
+template file). Records `detail: { name, markdown: mdPath }` per item, keyed by
+`place_id` with `rootKey: cid`. `PLACES_LLM_RUN_LIMIT` caps one run and
+`PLACES_LLM_MAX_ATTEMPTS` (default 4) is the per-place retry budget. Credential:
+`GEMINI_API_KEY`.
+
+## A place is paid for once (`data/keep`)
+
+Both paid stages keep what they paid for in `data/keep/`, one file per place, outside `data/out`:
+
+```
+data/keep/google-places/<place_id>.json   the Places API response
+data/keep/gemini/<place_id>.json          the Gemini profile, with the prompt version it was written with
+```
+
+The ledger alone is not enough to guarantee one paid call per place. "Clear output data" on the
+dashboard clears the ledger and `data/out`, and the runs that follow see every place as new. On
+3 August 2026 that put about 660 places through Gemini a second time. A reset now archives
+instead of deleting (`src/api/CLAUDE.md`), but the workflow still starts from nothing, so the
+stages protect themselves (`kept.ts`):
+
+- A stage writes the kept file straight after the paid call returns, before the checkpoint save
+  and the ledger mark, so a run killed in between does not pay again either.
+- Before it pays, a stage looks for a kept file. If there is one, the place is enriched (or its
+  profile rebuilt) from that, with no call, no quota used and no pause. Places with a kept file
+  are worked through first, so a spent quota never holds them back. The log line for the place
+  says it came from the kept copy, and the run summary counts calls and reuses separately.
+- At the start of each run, any result already in `enriched.json` or `llm-enriched.json` that has
+  no kept file is copied there. That is how the 1,900 results from before `data/keep` existed got
+  in, and it mends the folder if a file is ever lost.
+- A kept Gemini result is reused only if its `promptVersion` is the current `PROMPT_VERSION`
+  (`stages/llm-enrich.ts`). Bump that when you change the prompt.
+
+Nothing in the framework reads or deletes `data/keep`, and a reset leaves it alone. The only way
+to make a stage pay again for a place (to refresh stale Google data, say) is to delete that
+place's file there by hand. Do not add a code path that clears it.
+
+## Profile file names
+
+A profile's file is named after the place: `the-plough.md`. A name is not unique (the owner has
+two places called "The Royal Oak" and two called "Espresso House"), and until December 2026 the
+second of two namesakes silently overwrote the first one's file: 13 places had a Gemini result
+and no profile. `profilePath` (`stages/llm-enrich.ts`) now picks the file like this:
+
+1. the plain name, unless another place's profile is already there;
+2. then the name with the city (`the-royal-oak-bath.md`);
+3. then that with the end of the place id, and last with the whole place id.
+
+Whose file it is comes from the `placeId:` line in its frontmatter (`profileOwner`). A file that
+belongs to the place is always reused, so a place keeps its file from run to run and nothing is
+ever renamed (renaming would leave strays in the vault, where `vault-sync` never deletes).
+
+`scripts/places-rebuild-profiles.ts` gives a file to any place that has a saved result and no
+profile of its own, from the saved result, with no Gemini or Places API call. Dry run by
+default, `--apply` to write. It was run once to put back the 13.
 
 ## How the stages hand data to each other (ports)
 
@@ -118,6 +168,9 @@ A ports workflow (see "Ports" in the root `CLAUDE.md`; artifact types in `contra
   `llmConfig` (Gemini knobs — spend caps live on the `gemini` service),
   `resolveConfig` (resolver knobs + its own free-tier `job_usage` caps).
 - `contracts.ts`: the artifact types the stages exchange (see the ports table above).
+- `kept.ts`: the per-place files under `data/keep` that record what each paid call returned.
+- `rebuild-profiles.ts`: writes a profile for any place that has a saved result and no file of
+  its own (run through `scripts/places-rebuild-profiles.ts`).
 - `parse.ts` — CSV parsing helpers (`parseListFile`, CID/name extraction, plus
   `listSavedCsvFiles`/`collectResolvableCids` — the shared CSV-walk + CID-list
   helpers used by both `places-ingest` and `resolveInputKeys`).

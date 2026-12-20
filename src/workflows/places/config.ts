@@ -19,6 +19,12 @@ export const placesConfig = {
   enrichUsageOut: resolve(dataDir, 'out', 'enrich-usage.json'),
   llmOut: resolve(dataDir, 'out', 'llm-enriched.json'),
   markdownDir: resolve(dataDir, 'out', 'markdown'),
+  /**
+   * What the paid calls returned, one file per place (see `kept.ts`). Deliberately
+   * NOT under `out`: "Clear output data" empties `out`, and a place must never be
+   * paid for twice because of that.
+   */
+  keepDir: resolve(dataDir, 'keep'),
 };
 
 /**

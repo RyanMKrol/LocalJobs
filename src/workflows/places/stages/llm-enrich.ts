@@ -7,12 +7,23 @@ import type { JobContext } from '../../../core/types.js';
 import { getWorkItem, isWorkItemDone, markWorkItem, serviceCallsThisMonth, serviceCallsToday, workItemCounts } from '../../../db/store.js';
 import { QuotaExceededError, callService, getServiceDef, isPermanentProviderFailure } from '../../../core/services.js';
 import { llmConfig, placesConfig } from '../config.js';
+import { keptIds, readKept, writeKept, type KeptProfile } from '../kept.js';
 import type { EnrichedFile, EnrichedPlace } from '../types.js';
 
 /** The unit-of-work key space in the work_items ledger. */
 const JOB_NAME = 'enrich-with-llm';
 
+/**
+ * The version of the prompt in `buildPrompt`. Bump it when the prompt changes: it
+ * is part of the service cache key, and a kept result written with another
+ * version is not reused.
+ */
+export const PROMPT_VERSION = 'v1';
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One place's Gemini result as held in llm-enriched.json. */
+export interface StoredProfile { placeId: string; cid: string; name: string; result: LlmResult; at: string }
 
 /**
  * A TRANSIENT rate/quota ceiling — the provider is telling us to come back later,
@@ -32,7 +43,7 @@ function isTransientRateLimit(err: unknown): boolean {
 }
 
 /** The LLM's structured verdict about a place. */
-interface LlmResult {
+export interface LlmResult {
   editorial: string;
   placeType: string;
   cuisine: string[];
@@ -53,6 +64,10 @@ interface LlmResult {
  * IDEMPOTENT BY place_id: every place's outcome is recorded in the `work_items`
  * ledger keyed by (JOB_NAME, place_id). A place that's already succeeded — or has
  * exhausted its retries — is skipped, so we never re-spend an LLM call on it.
+ *
+ * A PLACE IS PAID FOR ONCE, even if the ledger and data/out are cleared: every
+ * result is also kept under data/keep (see `../kept.ts`), and a place with a kept
+ * result gets its profile rebuilt from that with no Gemini call.
  */
 export async function runLlmEnrich(ctx: JobContext): Promise<void> {
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -69,16 +84,35 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
   const candidates = Object.values(enriched).filter((e) => e.status === 'success' && e.placeId);
   ctx.log(`Google-enriched places available: ${candidates.length}`);
 
+  // The payload store (the actual rich output). Every result in it is also kept
+  // outside data/out; any that is not yet (results from before the kept copy
+  // existed) is copied there now.
+  const store: Record<string, StoredProfile> =
+    existsSync(placesConfig.llmOut) ? JSON.parse(readFileSync(placesConfig.llmOut, 'utf8')) : {};
+  const kept = keptIds('gemini');
+  const copiedIds = new Set<string>();
+  for (const entry of Object.values(store)) {
+    if (kept.has(entry.placeId)) continue;
+    writeKept('gemini', entry.placeId, { ...entry, promptVersion: PROMPT_VERSION } satisfies KeptProfile<LlmResult>);
+    copiedIds.add(entry.placeId);
+  }
+  const copied = copiedIds.size;
+  ctx.log(`Kept Gemini results (data/keep, untouched by "Clear output data"): ${kept.size + copied}${copied ? `, ${copied} of them copied there just now` : ''}`);
+
   // Idempotency: skip place_ids already done (success, or failed past retry budget).
   // A manual run-limit (T094) also filters to the selected roots — the root is the
   // originating CID this place descends from.
   // Split exclusion reasons (T163): `notDone` = enriched places still needing an
   // LLM pass; `todo` = those within the run's selected roots (no-op when unlimited).
   const notDone = candidates.filter((p) => !isWorkItemDone(JOB_NAME, p.placeId, llmConfig.maxAttempts));
-  const todo = notDone.filter((p) => ctx.rootAllowed(p.cid));
+  // Places with a kept result go first: they cost nothing, so a spent quota must
+  // not hold them back behind a place that needs a real call.
+  const allowed = notDone.filter((p) => ctx.rootAllowed(p.cid));
+  const isKept = (p: EnrichedPlace) => kept.has(p.placeId!) || copiedIds.has(p.placeId!);
+  const todo = [...allowed.filter(isKept), ...allowed.filter((p) => !isKept(p))];
   const ledger = workItemCounts(JOB_NAME);
   ctx.log(`Ledger so far: ${JSON.stringify(ledger)}`);
-  ctx.log(`To process this run: ${todo.length} (place_ids not yet done)`);
+  ctx.log(`To process this run: ${todo.length} (place_ids not yet done)${todo.filter(isKept).length ? `, of which ${todo.filter(isKept).length} already have a kept result and need no Gemini call` : ''}`);
   ctx.log('Each place is keyed by place_id in the work_items table — re-runs skip completed ones.');
 
   if (todo.length === 0) {
@@ -93,19 +127,11 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
     return;
   }
 
-  // Load the payload store (the actual rich output) + ensure markdown dir.
-  const store: Record<string, { placeId: string; cid: string; name: string; result: LlmResult; at: string }> =
-    existsSync(placesConfig.llmOut) ? JSON.parse(readFileSync(placesConfig.llmOut, 'utf8')) : {};
   mkdirSync(placesConfig.markdownDir, { recursive: true });
 
   // Your own lists + notes from the ingest output, keyed by cid. These go into the
   // markdown ONLY (provenance + personal context) — NOT into the LLM prompt.
-  const placesMeta: Record<string, PlaceMeta> = {};
-  if (existsSync(placesConfig.placesOut)) {
-    for (const p of (JSON.parse(readFileSync(placesConfig.placesOut, 'utf8')).places ?? [])) {
-      placesMeta[p.cid] = { lists: p.lists ?? [], notes: p.notes ?? [] };
-    }
-  }
+  const placesMeta = loadPlacesMeta();
   ctx.log(`Loaded your lists/notes for ${Object.keys(placesMeta).length} places (markdown provenance only).`);
 
   const perRunCap = llmConfig.runLimit > 0 ? llmConfig.runLimit : Infinity;
@@ -119,6 +145,7 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
 
   let ok = 0;
   let fail = 0;
+  let reused = 0;
   // Save llm-enriched.json every 10 places, and only THEN mark those places done,
   // so a kill can never leave a place "done" in the ledger with its result unsaved.
   const checkpoint = createCheckpoint(() => writeJsonFile(placesConfig.llmOut, store), { every: 10 });
@@ -139,13 +166,27 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
       // enforced across all jobs); dry-run skips it.
       // callService meters the billable Gemini call against the shared 'gemini'
       // service (the single source of quota); dry-run bypasses it.
-      const result = ai ? await callService('gemini', () => researchPlace(ai, place), { cacheKey: `gemini:place:${place.placeId}:v1` }) : dryRunResult(place);
-      store[place.placeId] = { placeId: place.placeId, cid: place.cid, name, result, at: new Date().toISOString() };
+      // Paid for already? Then rebuild from the kept result and call nothing.
+      const saved = readKept<KeptProfile<LlmResult>>('gemini', place.placeId);
+      const fromKept = saved?.promptVersion === PROMPT_VERSION && saved.result ? saved : null;
+      let result: LlmResult;
+      let at: string;
+      if (fromKept) {
+        result = fromKept.result;
+        at = fromKept.at;
+        reused++;
+      } else {
+        result = ai ? await callService('gemini', () => researchPlace(ai, place), { cacheKey: `gemini:place:${place.placeId}:${PROMPT_VERSION}` }) : dryRunResult(place);
+        at = new Date().toISOString();
+        // Kept at once, before anything else can go wrong: this is what was paid for.
+        writeKept('gemini', place.placeId, { placeId: place.placeId, cid: place.cid, name, result, promptVersion: PROMPT_VERSION, at } satisfies KeptProfile<LlmResult>);
+      }
+      store[place.placeId] = { placeId: place.placeId, cid: place.cid, name, result, at };
       const mdPath = writeMarkdown(place, name, result, placesMeta[place.cid]);
       // Deferred until llm-enriched.json holding this result has been saved.
       checkpoint.defer(() => markWorkItem(JOB_NAME, place.placeId, 'success', { attempts, rootKey: place.cid, parentKey: place.placeId, parentJob: 'places-enrich', detail: { name, markdown: mdPath } }));
       ok++;
-      ctx.log(`[${i + 1}] ✓ "${name}"  ·  place_id=${place.placeId}`);
+      ctx.log(`[${i + 1}] ✓ "${name}"  ·  place_id=${place.placeId}${fromKept ? `  ·  rebuilt from the result kept on ${at.slice(0, 10)}, no Gemini call` : ''}`);
       ctx.log(`      type: ${result.placeType} · cuisine: ${result.cuisine.join(', ') || '—'} · vibe: ${result.vibe} · confidence: ${result.confidence}`);
     } catch (err) {
       if (err instanceof QuotaExceededError) {
@@ -184,7 +225,8 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
     }
 
     ctx.progress((Math.min(i + 1, todo.length) / todo.length) * 100, `LLM-enriched ${ok}`);
-    if (i < todo.length - 1) await sleep(llmConfig.delayMs);
+    // The pause paces Gemini calls: none was made for a place rebuilt from its kept result.
+    if (i < todo.length - 1 && !readKept('gemini', todo[i + 1].placeId)) await sleep(llmConfig.delayMs);
   }
   } finally {
     // Save, then apply the held ledger marks, on every way out of the loop
@@ -195,7 +237,7 @@ export async function runLlmEnrich(ctx: JobContext): Promise<void> {
   const finalLedger = workItemCounts(JOB_NAME);
   ctx.log('');
   ctx.log('═══════════════ LLM-ENRICH SUMMARY ═══════════════');
-  ctx.log(`This run — enriched: ${ok}, failed: ${fail}`);
+  ctx.log(`This run — enriched: ${ok} (${ok - reused} by a Gemini call, ${reused} rebuilt from kept results), failed: ${fail}`);
   ctx.log(`Ledger (lifetime): ${JSON.stringify(finalLedger)}`);
   ctx.log(`Overall done: ${(finalLedger.success ?? 0)}/${candidates.length}`);
   ctx.log(`Wrote ${placesConfig.llmOut} + markdown in ${placesConfig.markdownDir}`);
@@ -328,14 +370,57 @@ function yamlList(items: string[]): string {
 
 export interface PlaceMeta { lists: string[]; notes: Array<{ list: string; note: string; comment: string }> }
 
-function writeMarkdown(place: EnrichedPlace, name: string, r: LlmResult, meta?: PlaceMeta): string {
+/** Your own lists and notes from the ingest output, keyed by cid. */
+export function loadPlacesMeta(): Record<string, PlaceMeta> {
+  const meta: Record<string, PlaceMeta> = {};
+  if (existsSync(placesConfig.placesOut)) {
+    for (const p of (JSON.parse(readFileSync(placesConfig.placesOut, 'utf8')).places ?? [])) {
+      meta[p.cid] = { lists: p.lists ?? [], notes: p.notes ?? [] };
+    }
+  }
+  return meta;
+}
+
+const slugify = (s: string, max: number) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max);
+
+/** The place a profile file belongs to (the `placeId:` line of its frontmatter), or null. */
+export function profileOwner(path: string): string | null {
+  try {
+    return /^placeId: (.+)$/m.exec(readFileSync(path, 'utf8'))?.[1].trim() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The file a place's profile is written to. A name is not unique (there are two
+ * places called "The Royal Oak" and two called "Espresso House" in the owner's
+ * lists), and when the file name was the name alone, the second one silently
+ * overwrote the first one's profile: 13 places had no file of their own.
+ *
+ * So a place takes the plain name only if no OTHER place's profile is already
+ * there, and otherwise the name with its city, then with the end of its place id
+ * as well. A file that exists and belongs to this place is always reused, so a
+ * place keeps its file name from one run to the next and nothing is ever renamed.
+ */
+export function profilePath(dir: string, name: string, city: string, placeId: string, cid: string): string {
+  const base = slugify(name, 60) || cid;
+  const withCity = city && slugify(city, 30) ? `${base}-${slugify(city, 30)}` : base;
+  const candidates = [base, withCity, `${withCity}-${slugify(placeId.slice(-8), 8) || cid}`, `${withCity}-${slugify(placeId, 80) || cid}`];
+  for (const candidate of candidates) {
+    const path = join(dir, `${candidate}.md`);
+    if (!existsSync(path) || profileOwner(path) === placeId) return path;
+  }
+  return join(dir, `${candidates[candidates.length - 1]}.md`);
+}
+
+export function writeMarkdown(place: EnrichedPlace, name: string, r: LlmResult, meta?: PlaceMeta): string {
   const d = (place.data ?? {}) as Record<string, any>;
   const { city, country } = cityCountry(d);
   const lists = meta?.lists ?? [];
   const notes = (meta?.notes ?? []).map((n) => (n.note || '').trim()).filter(Boolean);
   const hours = ((d.regularOpeningHours as any)?.weekdayDescriptions ?? []) as string[];
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || place.cid;
-  const path = join(placesConfig.markdownDir, `${slug}.md`);
+  const path = profilePath(placesConfig.markdownDir, name, city, place.placeId ?? place.cid, place.cid);
 
   const fm = [
     '---',

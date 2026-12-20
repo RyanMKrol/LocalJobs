@@ -175,6 +175,12 @@ about 500 rows). Never hand-construct or compare against a raw absolute `data/ou
 
 Keep output files under the workflow's `data/out/`: the API only serves files from that tree.
 
+`data/out` is also what "Clear output data" empties (into `data/archive`, see
+`src/api/CLAUDE.md`), together with the ledger. So a stage that pays for each item must not
+rely on either to know what it has already paid for: after a reset every item looks new. Keep
+what a paid call returned in a folder of the workflow's `data/` that is not `out`, and look
+there before paying again. `places/kept.ts` is the worked example.
+
 ## ✅ What appears in a workflow's Output section
 
 Nothing needs wiring. The section shows what the product stage declares as outputs, as artifact

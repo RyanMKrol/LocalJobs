@@ -32,15 +32,18 @@ function withTmpPaths<T>(fn: () => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'places-enrich-'));
   const origResolvedOut = placesConfig.resolvedOut;
   const origEnrichedOut = placesConfig.enrichedOut;
+  const origKeepDir = placesConfig.keepDir;
   const origApiKey = enrichConfig.apiKey;
   const origDryRun = enrichConfig.dryRun;
   (placesConfig as { resolvedOut: string }).resolvedOut = join(dir, 'resolved.json');
   (placesConfig as { enrichedOut: string }).enrichedOut = join(dir, 'enriched.json');
+  (placesConfig as { keepDir: string }).keepDir = join(dir, 'keep');
   (enrichConfig as { apiKey: string }).apiKey = 'test-key';
   (enrichConfig as { dryRun: boolean }).dryRun = false;
   return fn().finally(() => {
     (placesConfig as { resolvedOut: string }).resolvedOut = origResolvedOut;
     (placesConfig as { enrichedOut: string }).enrichedOut = origEnrichedOut;
+    (placesConfig as { keepDir: string }).keepDir = origKeepDir;
     (enrichConfig as { apiKey: string }).apiKey = origApiKey;
     (enrichConfig as { dryRun: boolean }).dryRun = origDryRun;
   });
@@ -125,5 +128,56 @@ await test('runEnrich resolves normally (no throw) when the google-places servic
       { cid: 't421-e-quota', placeId: 'place-quota-1' },
     ])));
     await runEnrich(fakeCtx()); // must not throw/reject
+  });
+});
+
+await test('a place with a kept Places API response is enriched from it with no call, and a real call is kept', async () => {
+  await withTmpPaths(async () => {
+    registerService({ name: 'google-places', dailyCap: 1000, monthlyCap: 10_000 });
+    const { runEnrich } = await import('./enrich.js');
+    const { readKept, writeKept } = await import('../kept.js');
+    writeFileSync(placesConfig.resolvedOut, JSON.stringify(resolvedFile([
+      { cid: 'keep-e-fresh', placeId: 'place-keep-fresh' },
+      { cid: 'keep-e-kept', placeId: 'place-keep-kept' },
+    ])));
+    // What a reset leaves behind: no ledger row and no enriched.json. Only the kept response.
+    writeKept('google-places', 'place-keep-kept', { placeId: 'place-keep-kept', cid: 'keep-e-kept', at: '2026-08-04T03:00:00.000Z', data: { displayName: { text: 'Paid For In August' } } });
+    const original = global.fetch;
+    const asked: string[] = [];
+    global.fetch = (async (url: string) => {
+      asked.push(String(url).split('/').pop()!);
+      return { ok: true, json: async () => ({ displayName: { text: 'Fresh Place' } }) } as Response;
+    }) as typeof fetch;
+    try {
+      await runEnrich(fakeCtx());
+    } finally {
+      global.fetch = original;
+    }
+    assert.deepEqual(asked, ['place-keep-fresh'], 'only the place with no kept response is fetched');
+    const { readFileSync } = await import('node:fs');
+    const enriched = JSON.parse(readFileSync(placesConfig.enrichedOut, 'utf8')).enriched;
+    assert.equal(enriched['keep-e-kept'].data.displayName.text, 'Paid For In August');
+    assert.equal(enriched['keep-e-kept'].enrichedAt, '2026-08-04T03:00:00.000Z', 'the response keeps the date it was paid for');
+    assert.equal(enriched['keep-e-fresh'].data.displayName.text, 'Fresh Place');
+    assert.equal(readKept<{ data: { displayName: { text: string } } }>('google-places', 'place-keep-fresh')?.data.displayName.text, 'Fresh Place');
+  });
+});
+
+await test('a spent quota does not hold back places that already have a kept response', async () => {
+  await withTmpPaths(async () => {
+    registerService({ name: 'google-places', dailyCap: 0 });
+    const { runEnrich } = await import('./enrich.js');
+    const { writeKept } = await import('../kept.js');
+    writeFileSync(placesConfig.resolvedOut, JSON.stringify(resolvedFile([
+      { cid: 'keep-q-fresh', placeId: 'place-keepq-fresh' },
+      { cid: 'keep-q-kept', placeId: 'place-keepq-kept' },
+    ])));
+    writeKept('google-places', 'place-keepq-kept', { placeId: 'place-keepq-kept', cid: 'keep-q-kept', at: '2026-08-04T03:00:00.000Z', data: { displayName: { text: 'Kept' } } });
+    await runEnrich(fakeCtx()); // the fresh place stops gracefully at the quota
+    const { readFileSync } = await import('node:fs');
+    const enriched = JSON.parse(readFileSync(placesConfig.enrichedOut, 'utf8')).enriched;
+    assert.equal(enriched['keep-q-kept']?.status, 'success');
+    assert.equal(enriched['keep-q-fresh'], undefined);
+    registerService({ name: 'google-places', dailyCap: 1000, monthlyCap: 10_000 });
   });
 });
