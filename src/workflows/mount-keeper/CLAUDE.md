@@ -41,17 +41,19 @@ is `{ checkedAt, healthy, remounted, failed, shares: [{ name, url, mountPoint, a
 already-mounted|remounted|failed, stateBefore, error?, at }] }`, and each share is listed as an
 item on the run page. It is committed even when a share could not be brought up: the check hands
 it over before throwing, so a failed run's page still shows which share was the problem. The run
-then fails, so the workflow notification fires. With no shares configured it logs a warning,
-commits an empty status and succeeds.
+then fails. With no shares configured it logs a warning, commits an empty status and succeeds.
 
 There is no ledger and no `data/` folder. Every run reports the current state of every share
 afresh. Not limitable (no `inputKeys()`). `timeoutMs` 5 minutes, `maxRetries: 2`. The `osascript`
 mount call has its own 60 second timeout. The health check and the `rmdir` go through the shared
 `fs` service (`callService('fs', ...)`).
 
-While the NAS is really down, the hourly schedule means a failure push every hour. If that is
-too noisy during planned NAS downtime, turn the workflow (or just its notifications) off from
-the dashboard, and back on afterwards.
+The manifest sets `notifyEnabled: false`, so no run sends a push, failed or not. That is the
+owner's choice (December 2026, folded in from a dashboard override that had stood since August):
+the pushes were not useful, and with an hourly schedule a NAS that is really down would send one
+every hour. A share that cannot be mounted therefore shows only as a failed run on the
+dashboard. The workflows that need the shares fail by themselves when one is missing, and those
+do push.
 
 ## Testing
 

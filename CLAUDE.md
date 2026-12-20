@@ -123,20 +123,15 @@ Three things that catch people out:
   daemon cannot be restarted while it does. Its schedule is held inside the quiet hours for that
   reason. Do not start one by hand casually.
 
-Open as of 2026-12-19 (delete a line when it is dealt with):
+Open as of 2026-12-20 (delete a line when it is dealt with):
 
 - Gemini prepayment credits were depleted, so the last stage of `places` failed every night (HTTP
-  402) and the run was `partial` from 27 October. Only the owner can top them up.
-- The `vercel` service cap is 30 a month and `vercel-daily-redeploy` deploys two sites a night,
-  so the cap runs out around the 15th and the rest of the month's runs skip while reporting
-  success.
-- `claude-warmer` treats a failed call as non-fatal and has notifications off, so an expired
-  Claude CLI login (about every four weeks) goes unnoticed until a workflow that needs it fails.
-- An item that used up its attempts counts as done, so a run with permanently failed items still
-  settles `skipped` and pushes a success (two perfumes, 18 places).
-- `mount-keeper` has had notifications off by dashboard override since August 2026, so a share
-  that cannot be mounted is not pushed. The override was left alone on purpose: decide whether
-  silence is wanted before folding it in.
+  402) and the run was `partial` from 27 October. Only the owner can top them up. Not yet known
+  whether they have been: from 19 December the run stopped earlier, at 15 places that cannot be
+  resolved, and those used up their attempts on the 20th.
+- `plex-poster-backup` ended `partial` on 20 December: `plex-posters-record` timed out three
+  times while listing the archive folder, and directory listings on both NAS shares were slow
+  that day. No snapshot was written that week. The cause is not known.
 - `plex-rename-plan` re-logs all 28,000 files every day (about 850,000 log lines a month), and
   `plex-library-guard` alerts on `plex-rename`'s own renames.
 - Most item-loop stages still write their loop by hand; only perfumes uses `eachItem`.
@@ -167,8 +162,8 @@ The repo ships 23 worked-example workflows under `src/workflows/`. Each one's fu
 | workouts-sync | `workouts-sync/` | Monthly Hevy workout sync and a Claude-narrated 6-month progress report |
 | listening-digest | `listening-digest/` | Monthly Last.fm digest: the current month and the trailing three |
 | projects-sync | `projects-sync/` | Weekly GitHub repo catalogue with a Claude-summarised profile per project |
-| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00 |
-| vercel-daily-redeploy | `vercel-daily-redeploy/` | Daily production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts |
+| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00, and sends a push when the Claude CLI login has expired |
+| vercel-daily-redeploy | `vercel-daily-redeploy/` | Production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts, every third day |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |
 | plex-language-fix | `plex-language-fix/` | Daily at 02:00: finds each title's original language and applies audio and subtitle defaults through Plex's API, once per file, with an undo log |
@@ -178,7 +173,7 @@ The repo ships 23 worked-example workflows under `src/workflows/`. Each one's fu
 | plex-episode-check | `plex-episode-check/` | Weekly: finds TV seasons whose files are not the episodes Plex says they are, corrects the certain ones; report-only until `PLEX_EPISODE_CORRECT_ENABLED=1` |
 | plex-poster-backup | `plex-posters/` | Weekly poster archive on a NAS share, with an alert when a poster changed |
 | plex-poster-lock | `plex-poster-lock/` | Weekly lock of every poster not yet locked |
-| mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted |
+| mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
 | vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes |
 

@@ -127,6 +127,9 @@ A stage that processes many items records each outcome in `work_items`, keyed by
 `(jobName, itemKey)`, through `isWorkItemDone`, `markWorkItem` and `workItemCounts`
 (`src/db/store.js`). A re-run skips an item that is done: `success`, manually `ignored`, or
 `failed` past `maxAttempts`. Do not use ad-hoc "skip if it is already in the JSON file" checks.
+That last one is deliberate: some items can never succeed (a saved place that has closed, a
+perfume with no page), and the owner decided in December 2026 that such an item must not mark
+every later run as a problem. A run that only has given-up items left settles as usual.
 The mechanics (per-run snapshots, lineage, limited-run selection, stuck and ignored items) are in
 `src/db/CLAUDE.md`.
 
