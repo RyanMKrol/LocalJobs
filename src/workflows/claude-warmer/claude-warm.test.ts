@@ -1,98 +1,78 @@
-// claude-warm tests — hermetic: no real Claude CLI invocations.
-// Covers: job issues a minimal prompt; QuotaExceededError is handled without throwing.
+// claude-warm tests. No real Claude CLI call and no real push: both are injected.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { QuotaExceededError } from '../../core/services.js';
-import type { LogLevel } from '../../core/types.js';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-type MockCtx = { logs: string[] };
-
-function fakeCtx(): MockCtx {
-  const logs: string[] = [];
-  return {
-    logs,
-    log(message: string, _level?: LogLevel) { logs.push(message); },
-    progress() {},
-    selectedRoots: () => null,
-    rootAllowed: () => true,
-  } as unknown as MockCtx;
-}
-
-// ---------------------------------------------------------------------------
-// Unit: replicate the job's run logic with an injected mock runClaude
-// ---------------------------------------------------------------------------
+import { isLoginError, warm, type WarmDeps } from './claude-warm.job.js';
 
 type ClaudeResult = { ok: boolean; text: string; rateLimited: boolean; error?: string };
 
-const WARM_MODEL = 'claude-haiku-4-5-20251001';
-const WARM_PROMPT = 'hi';
-
-async function runJobWith(runClaudeFn: () => Promise<ClaudeResult>): Promise<MockCtx> {
-  const ctx = fakeCtx() as MockCtx & { log(m: string, l?: LogLevel): void };
-
-  ctx.log(`Sending warm prompt to Claude (model: ${WARM_MODEL}): "${WARM_PROMPT}"`);
-  try {
-    const result = await runClaudeFn();
-    if (result.rateLimited) {
-      ctx.log(`Claude usage/rate limit reached (model: ${WARM_MODEL}) — window already active (${result.error ?? ''})`, 'warn');
-      return ctx;
-    }
-    if (!result.ok) {
-      ctx.log(`Claude warm call failed (model: ${WARM_MODEL}, non-fatal): ${result.error ?? 'unknown error'}`, 'warn');
-      return ctx;
-    }
-    ctx.log(`Warm call succeeded (model: ${WARM_MODEL}) — usage window is active.`);
-  } catch (err) {
-    if (err instanceof QuotaExceededError) {
-      ctx.log(`claude-cli service quota exceeded (model: ${WARM_MODEL}, upstream plan limit) — window already active: ${(err as Error).message}`, 'warn');
-      return ctx;
-    }
-    ctx.log(`Unexpected error during warm call (model: ${WARM_MODEL}, non-fatal): ${String(err)}`, 'warn');
-  }
-  return ctx;
+function setup(call: () => Promise<ClaudeResult>, pushOk = true) {
+  const logs: string[] = [];
+  const pushes: { title: string; body: string; priority?: string }[] = [];
+  const prompts: string[] = [];
+  const deps: WarmDeps = {
+    runClaude: async (prompt) => { prompts.push(prompt); return call(); },
+    push: async (title, body, opts) => { pushes.push({ title, body, priority: opts?.priority }); return pushOk ? { ok: true } : { ok: false, error: 'ntfy is down' }; },
+  };
+  return { logs, pushes, prompts, run: () => warm({ log: (m: string) => { logs.push(m); } }, deps) };
 }
 
-describe('claude-warm job', () => {
-  it('issues a minimal prompt and logs success', async () => {
-    let calledWith: string | undefined;
-    const ctx = await runJobWith(async () => {
-      calledWith = 'hi';
-      return { ok: true, text: 'Hello!', rateLimited: false };
-    });
-    assert.equal(calledWith, 'hi', 'should issue "hi" prompt');
-    assert.ok(ctx.logs.some(l => l.includes('succeeded') && l.includes(WARM_MODEL)), 'should log success with model');
-    assert.ok(
-      ctx.logs.some(l => l.includes(WARM_MODEL) && l.includes(`"${WARM_PROMPT}"`)),
-      'initial sending log should include model and prompt text',
-    );
+describe('claude-warm', () => {
+  it('sends the minimal prompt and reports warmed', async () => {
+    const t = setup(async () => ({ ok: true, text: 'Hello!', rateLimited: false }));
+    const result = await t.run();
+    assert.deepEqual(t.prompts, ['hi']);
+    assert.equal(result.outcome, 'warmed');
+    assert.equal(t.pushes.length, 0);
+    assert.ok(t.logs.some((l) => l.includes('succeeded')));
   });
 
-  it('handles QuotaExceededError without throwing', async () => {
-    const ctx = await runJobWith(async () => {
-      throw new QuotaExceededError('claude-cli', 'daily', 100, 100);
-    });
-    assert.ok(ctx.logs.some(l => l.includes('quota exceeded') && l.includes(WARM_MODEL)), 'should log quota warning with model');
+  it('treats a rate limit as the window being open already', async () => {
+    const t = setup(async () => ({ ok: false, text: '', rateLimited: true, error: 'claude usage limit reached' }));
+    const result = await t.run();
+    assert.equal(result.outcome, 'already-active');
+    assert.equal(t.pushes.length, 0);
   });
 
-  it('handles rate-limited result without throwing', async () => {
-    const ctx = await runJobWith(async () => ({
-      ok: false,
-      text: '',
-      rateLimited: true,
-      error: 'claude usage limit reached',
-    }));
-    assert.ok(ctx.logs.some(l => l.includes('rate limit') && l.includes(WARM_MODEL)), 'should log rate limit warning with model');
+  it('treats the service quota as the window being open already', async () => {
+    const t = setup(async () => { throw new QuotaExceededError('claude-cli', 'daily', 100, 100); });
+    assert.equal((await t.run()).outcome, 'already-active');
+    assert.equal(t.pushes.length, 0);
   });
 
-  it('handles unexpected error without throwing', async () => {
-    const ctx = await runJobWith(async () => {
-      throw new Error('network failure');
-    });
-    assert.ok(ctx.logs.some(l => l.includes('non-fatal') && l.includes(WARM_MODEL)), 'should log non-fatal error with model');
+  it('reports an expired login and sends one high-priority push about it', async () => {
+    const error = 'Failed to authenticate: OAuth session expired and could not be refreshed';
+    const t = setup(async () => ({ ok: false, text: '', rateLimited: false, error }));
+    const result = await t.run();
+    assert.equal(result.outcome, 'login-expired');
+    assert.equal(result.detail, error);
+    assert.equal(t.pushes.length, 1);
+    assert.equal(t.pushes[0].title, 'Claude login expired');
+    assert.equal(t.pushes[0].priority, 'high');
+    assert.ok(t.pushes[0].body.includes(error));
+  });
+
+  it('still reports the expired login when the push cannot be sent', async () => {
+    const t = setup(async () => ({ ok: false, text: '', rateLimited: false, error: 'Please run /login' }), false);
+    assert.equal((await t.run()).outcome, 'login-expired');
+    assert.ok(t.logs.some((l) => l.includes('Could not send the push')));
+  });
+
+  it('reports any other error as failed, without a push', async () => {
+    const t = setup(async () => { throw new Error('network failure'); });
+    const result = await t.run();
+    assert.equal(result.outcome, 'failed');
+    assert.ok(result.detail?.includes('network failure'));
+    assert.equal(t.pushes.length, 0);
+  });
+
+  it('recognises the ways the CLI says it is logged out', () => {
+    for (const m of ['Failed to authenticate: OAuth session expired and could not be refreshed', 'Invalid API key · Please run /login', 'API Error: 401 unauthorized']) {
+      assert.equal(isLoginError(m), true, m);
+    }
+    for (const m of ['claude timed out after 60000ms', 'network failure', 'spawn claude ENOENT']) {
+      assert.equal(isLoginError(m), false, m);
+    }
   });
 });
