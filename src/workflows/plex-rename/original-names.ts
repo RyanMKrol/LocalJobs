@@ -27,7 +27,10 @@ const keyOf = (path: string, bytes: number) => `${pathKey(path)}|${bytes}`;
 export function originalPathResolver(records: Iterable<MoveRecord>): (path: string, bytes: number | undefined) => string {
   const cameFrom = new Map<string, string>();
   for (const r of records) {
-    if (!r?.from || !r.to || !r.bytes || r.from === r.to) continue;
+    if (!r?.from || !r.to || !r.bytes) continue;
+    // Only the capitals changed ("I'm With the Band" to "I'm with the Band"): both names are one key here,
+    // so keeping the record would replace the one that leads back to the arrival name (153 files, 2026-12-20).
+    if (pathKey(r.from) === pathKey(r.to)) continue;
     cameFrom.set(keyOf(r.to, r.bytes), r.from);
   }
   return (path, bytes) => {

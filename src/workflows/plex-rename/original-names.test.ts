@@ -34,6 +34,14 @@ test('a loop of renames ends, and the case and accent form of a path do not matt
   assert.equal(accents('/tv/Doppelg\u00e4ngers.mkv', 5), '/TV/old.mkv');
 });
 
+test('a rename that only changed capitals does not hide the arrival name', () => {
+  const arrival = { from: `${dir}/S01E05 - Tests and Breasts.mkv`, to: `${dir}/s01e05 - I'm With the Band.mkv`, bytes: 17 };
+  const capitals = { from: arrival.to, to: `${dir}/s01e05 - I'm with the Band.mkv`, bytes: 17 };
+  for (const records of [[arrival, capitals], [capitals, arrival]]) {
+    assert.equal(originalPathResolver(records)(capitals.to, 17), arrival.from, 'in whatever order the records come');
+  }
+});
+
 test('the permanent record survives a torn line and a missing file', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'orig-')), 'data', 'original-names.ndjson');
   assert.deepEqual(readOriginalNames(file), []);

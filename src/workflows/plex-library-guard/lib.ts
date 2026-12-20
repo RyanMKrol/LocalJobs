@@ -151,9 +151,11 @@ function repeatedBytes(files: SnapshotFileEntry[]): number {
  * key was in the previous inventory but not the current one, AND that is not
  * simply listed differently now. The key belongs to Plex's entry, not to the
  * file, so renumbering an episode (plex-episode-check) gives the same file a new
- * key. It is still there when its path is still listed, or when a file of exactly
- * the same size turned up under a new path. Each new file accounts for one old
- * one only, so a real deletion next to a rename is still reported.
+ * key. A file is its path AND its size: renumbering a season gives one file the name
+ * its neighbour had, so a path that is still listed can be another file. An old file
+ * is still there when that pair is still listed, or when a file of exactly the same
+ * size turned up that was not listed before. Each new file accounts for one old one
+ * only, so a real deletion next to a rename is still reported.
  *
  * The size check compares totals: any drop beyond `thresholdGb` (default 0,
  * meaning any decrease at all) is alert-worthy. Bytes that were only counted
@@ -162,21 +164,22 @@ function repeatedBytes(files: SnapshotFileEntry[]): number {
 export function diffSnapshots(prev: LibrarySnapshotFile, current: LibrarySnapshotFile, thresholdGb: number): SnapshotDiff {
   const currentKeys = new Set(current.files.map((f) => f.key));
   const prevKeys = new Set(prev.files.map((f) => f.key));
-  const currentPaths = new Set(current.files.map((f) => f.file));
-  const prevPaths = new Set(prev.files.map((f) => f.file));
+  const fileId = (f: SnapshotFileEntry) => `${f.file}|${f.bytes}`;
+  const currentFiles = new Set(current.files.map(fileId));
+  const prevFiles = new Set(prev.files.map(fileId));
   const newPathsBySize = new Map<number, Set<string>>();
   for (const f of current.files) {
-    if (f.file === null || f.bytes <= 0 || prevPaths.has(f.file)) continue;
+    if (f.file === null || f.bytes <= 0 || prevFiles.has(fileId(f))) continue;
     newPathsBySize.set(f.bytes, (newPathsBySize.get(f.bytes) ?? new Set()).add(f.file));
   }
-  const movedTo = new Map<string, string>(); // old path → the new path that accounts for it
+  const movedTo = new Map<string, string>(); // old file → the new path that accounts for it
   const stillThere = (f: SnapshotFileEntry): boolean => {
     if (f.file === null) return false;
-    if (currentPaths.has(f.file) || movedTo.has(f.file)) return true;
+    if (currentFiles.has(fileId(f)) || movedTo.has(fileId(f))) return true;
     const [path] = newPathsBySize.get(f.bytes) ?? [];
     if (path === undefined) return false;
     newPathsBySize.get(f.bytes)!.delete(path);
-    movedTo.set(f.file, path);
+    movedTo.set(fileId(f), path);
     return true;
   };
   const missing = prev.files.filter((f) => !currentKeys.has(f.key) && !stillThere(f));

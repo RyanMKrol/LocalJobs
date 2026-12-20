@@ -122,6 +122,14 @@ const prevSnap = buildSnapshot(movies, episodes, '4', '5', new Date('2026-08-08T
   assert.deepEqual(real.missing.map((f) => f.key), ['c::3'], 'a file that is really gone is still reported');
   assert.equal(real.dropBytes, 22);
 
+  // The whole season moves down and every file takes the name its neighbour had (The Office, 2026-12-20).
+  const season = (names: [number, string, number][]) => buildSnapshot([], names.map(([e, file, size], i) => ep(`s${e}`, e, size * 100 + i, `/tv/${file}`, size)), '4', '5', now);
+  const shiftedFrom = season([[16, 'e16 Delivery', 70], [17, 'e17-e18 Patrick', 130], [18, 'e17-e18 Patrick', 130], [19, 'e19 Happy', 71], [20, 'e20 Secretary', 72]]);
+  const shiftedTo = season([[15, 'e15 Manager', 70], [16, 'e16 Delivery', 130], [17, 'e17 Patrick', 71], [18, 'e18 Leads', 72]]);
+  assert.deepEqual(diffSnapshots(shiftedFrom, shiftedTo, 0).missing, [], 'a reused name does not make a file look lost');
+  const hidden = season([[15, 'e15 Manager', 70], [16, 'e16 Delivery', 130], [17, 'e17 Patrick', 72]]);
+  assert.deepEqual(diffSnapshots(shiftedFrom, hidden, 0).missing.map((f) => f.bytes), [71], 'and does not hide one that is');
+
   const twins = buildSnapshot([], [ep('a', 1, 1, '/tv/x.mkv', 50), ep('b', 2, 2, '/tv/y.mkv', 50)], '4', '5', now);
   const one = diffSnapshots(twins, buildSnapshot([], [ep('c', 3, 3, '/tv/z.mkv', 50)], '4', '5', now), 0);
   assert.equal(one.missing.length, 1, 'one new file accounts for one old one, not two');
