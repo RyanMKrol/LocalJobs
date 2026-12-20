@@ -1,9 +1,16 @@
-# CLAUDE.md — src/workflows/vercel-daily-redeploy/
+# CLAUDE.md: src/workflows/vercel-daily-redeploy/
 
-Once a day, at 23:00 (`0 23 * * *`), this workflow runs `vercel --prod --yes` in two separate
-checkouts on this machine: `ryankrol.co.uk` and `PomoDiary`. Each is a real CLI production deploy
-of that checkout's current working tree, not an HTTP call to a Vercel Deploy Hook. The late hour
-is deliberate: it runs after a typical day's activity. `category: 'regular-maintenance'`.
+Every third day, at 23:00 (`0 23 */3 * *`: the 1st, 4th, 7th and so on of each month), this
+workflow runs `vercel --prod --yes` in two separate checkouts on this machine: `ryankrol.co.uk`
+and `PomoDiary`. Each is a real CLI production deploy of that checkout's current working tree,
+not an HTTP call to a Vercel Deploy Hook. The late hour is deliberate: it runs after a typical
+day's activity. `category: 'regular-maintenance'`.
+
+It ran every night until December 2026. Two deploys a night used up the `vercel` service's
+monthly cap of 30 by the middle of the month, and for the rest of it every run skipped both
+sites while reporting success. Every third day is eleven runs a month at most, so 22 deploys.
+The name still says "daily" because the name is the workflow's key in the database and its run
+history hangs off it. Do not put the schedule back to nightly without raising the cap.
 
 **A run of this workflow deploys two live sites.** Do not start one to test a change. The tests
 replace the spawn (`spawnFn`) and never call the real CLI.
@@ -49,12 +56,12 @@ harness was pushing commits every few minutes, and even a cancelled deploy count
 Hobby quota (100/day, 100/hour, 60/5min), so the Git connection itself had to come off (see that
 repo's own `CLAUDE.md`, "Deploying"). Pushing to `main` no longer deploys anything there. That
 repo ships through its own harness convention: a single "deploy task" that runs `vercel --prod`
-directly. This workflow is a separate daily safety net for when that fails or a session forgets
+directly. This workflow is a separate safety net for when that fails or a session forgets
 to author a deploy task. A Deploy Hook would not do: it builds from the connected Git repo and
 branch, and with the integration off it may not fire at all. `vercel --prod` deploys the local
 working tree whatever the state of the Git integration.
 
-For `PomoDiary` the intent is different: this daily deploy is the PRIMARY way that site ships,
+For `PomoDiary` the intent is different: this scheduled deploy is the PRIMARY way that site ships,
 not a safety net. That repo sets `git.deploymentEnabled: false` in its `vercel.json`, so pushes
 to `main` create no Vercel deployments at all (the same Hobby-quota lesson, applied before it
 burned the quota this time).
@@ -70,9 +77,9 @@ recorded as `skipped` with a `quota-exhausted` reason. It does not fail the run,
 unconfigured path.
 
 Both stages draw on the same caps. With the defaults, one scheduled run uses 2 of the day's 3
-deploys, and two deploys a day reach the monthly default of 30 about halfway through the month.
-After that both stages skip until the month rolls over, unless the cap has been raised in `.env`
-or on the dashboard's service limits.
+deploys, and a month of scheduled runs uses 22 of the 30, which leaves eight for runs started by
+hand. If the month's cap does run out, both stages skip until the month rolls over, unless the
+cap has been raised in `.env` or on the dashboard's service limits.
 
 ## The ledger and the per-day file
 
