@@ -162,7 +162,7 @@ The repo ships 23 worked-example workflows under `src/workflows/`. Each one's fu
 | workouts-sync | `workouts-sync/` | Monthly Hevy workout sync and a Claude-narrated 6-month progress report |
 | listening-digest | `listening-digest/` | Monthly Last.fm digest: the current month and the trailing three |
 | projects-sync | `projects-sync/` | Weekly GitHub repo catalogue with a Claude-summarised profile per project |
-| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00, and sends a push when the Claude CLI login has expired |
+| claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00, and sends a push when the Claude CLI is logged out or cannot use the subscription |
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts, every third day |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |

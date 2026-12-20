@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { QuotaExceededError } from '../../core/services.js';
-import { isLoginError, warm, type WarmDeps } from './claude-warm.job.js';
+import { isLoginError, isSubscriptionError, warm, type WarmDeps } from './claude-warm.job.js';
 
 type ClaudeResult = { ok: boolean; text: string; rateLimited: boolean; error?: string };
 
@@ -57,6 +57,18 @@ describe('claude-warm', () => {
     const t = setup(async () => ({ ok: false, text: '', rateLimited: false, error: 'Please run /login' }), false);
     assert.equal((await t.run()).outcome, 'login-expired');
     assert.ok(t.logs.some((l) => l.includes('Could not send the push')));
+  });
+
+  it('reports a subscription the CLI cannot use and sends one high-priority push about it', async () => {
+    const error = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings";
+    const t = setup(async () => ({ ok: false, text: '', rateLimited: false, error }));
+    const result = await t.run();
+    assert.equal(result.outcome, 'subscription-problem');
+    assert.equal(t.pushes.length, 1);
+    assert.equal(t.pushes[0].title, 'Claude subscription problem');
+    assert.equal(t.pushes[0].priority, 'high');
+    assert.equal(isSubscriptionError(error), true);
+    assert.equal(isSubscriptionError('claude timed out after 60000ms'), false);
   });
 
   it('reports any other error as failed, without a push', async () => {
