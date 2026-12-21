@@ -16,7 +16,7 @@ const srcDir = mkdtempSync(join(tmpdir(), 'vault-sync-src-'));
 const vaultDir = mkdtempSync(join(tmpdir(), 'vault-sync-vault-'));
 
 const SOURCES = [
-  'enrich-with-llm', 'perfumes-build', 'plex-profiles-build', 'lastfm-digest', 'workouts-progress',
+  'enrich-with-llm', 'perfumes-build', 'plex-profiles-build', 'workouts-progress',
   'media-reviews-books', 'media-reviews-movies', 'media-reviews-tv', 'media-reviews-albums',
 ] as const;
 for (const name of SOURCES) syncJob({ name, run: async () => {} });
@@ -33,7 +33,7 @@ function bumpUpdatedAt(jobName: string, itemKey: string, ts: string): void {
   db.prepare('UPDATE work_items SET updated_at = ? WHERE job_name = ? AND item_key = ?').run(ts, jobName, itemKey);
 }
 
-// ── Seed the five sources (paths are OUTSIDE the workflows root, so they are
+// ── Seed the sources (paths are OUTSIDE the workflows root, so they are
 // stored absolute and pass through fromStoredPath unchanged — the same
 // defensive behavior legacy absolute rows get). ──
 const akoko = seedFile('akoko.md', '# Akoko\noriginal');
@@ -51,11 +51,6 @@ markWorkItem('plex-profiles-build', 'movie:10157', 'success', {
 const mrRobot = seedFile('mr-robot.md', '---\ntitle: Mr. Robot\nyear: 2015\n---\n# Mr. Robot');
 markWorkItem('plex-profiles-build', 'show:10055', 'success', {
   detail: { name: 'Mr. Robot', markdown: mrRobot, updatedAt: 1 }, workflowRunId: null,
-});
-
-const listening = seedFile('listening-2026-07.md', '# Listening Digest — July 2026');
-markWorkItem('lastfm-digest', '2026-07', 'success', {
-  detail: { name: 'Listening digest — July 2026', markdown: listening }, workflowRunId: null,
 });
 
 // Workouts: one file per month (per-month layout since 2026-08) — every
@@ -103,14 +98,13 @@ markWorkItem(JOB_NAME, exportKeyFor('workouts-progress', '2026-05'), 'success', 
 
 // ── Run 1: initial full sync ──
 const run1 = await runVaultExport(ctx, { vaultDir });
-assert.equal(run1.synced, 11, 'eleven items copied (both workout months + the four reviews)');
+assert.equal(run1.synced, 10, 'ten items copied (both workout months + the four reviews)');
 assert.equal(run1.failed, 0);
 
 assert.equal(readFileSync(join(vaultDir, 'Places/Akoko.md'), 'utf8'), '# Akoko\noriginal');
 assert.ok(existsSync(join(vaultDir, 'Perfumes/Philosykos — Diptyque (EDP).md')));
 assert.ok(existsSync(join(vaultDir, 'Plex/Movies/Twilight (2008).md')));
 assert.ok(existsSync(join(vaultDir, 'Plex/TV/Mr. Robot (2015).md')));
-assert.ok(existsSync(join(vaultDir, 'Listening/July 2026.md')));
 assert.equal(readFileSync(join(vaultDir, 'Workouts/June 2026.md'), 'utf8'), '# June workout report');
 assert.equal(readFileSync(join(vaultDir, 'Workouts/July 2026.md'), 'utf8'), '# July workout report');
 assert.ok(!existsSync(join(vaultDir, 'Workouts/May 2026.md')), 'legacy closed-out month never written');
@@ -127,7 +121,7 @@ console.log('  ✓ initial sync copies every source with prettified names, leavi
 // ── Run 2: nothing changed → nothing written ──
 const run2 = await runVaultExport(ctx, { vaultDir });
 assert.equal(run2.synced, 0);
-assert.equal(run2.unchanged, 12, 'eleven synced items + the legacy closed-out May row all unchanged');
+assert.equal(run2.unchanged, 11, 'ten synced items + the legacy closed-out May row all unchanged');
 console.log('  ✓ steady-state re-run writes nothing');
 
 // ── Run 3: source updated (marker moved) → re-copied ──
@@ -202,7 +196,7 @@ assert.equal(status.schema, 1);
 assert.equal(status.status, 'failed', 'run 7 failed an item, so the report says failed');
 assert.equal(status.copy.status, 'failed');
 assert.equal(status.copy.failed, 1);
-assert.equal(status.sources.length, 6, 'one entry per source workflow');
+assert.equal(status.sources.length, 5, 'one entry per source workflow');
 assert.ok(status.sources.every((s: { status: string }) => s.status === 'never'), 'no source runs in the scratch DB');
 
 const okSources = [{ workflow: 'places', folders: ['Places'], status: 'partial' as const, last_run_at: null, last_success_at: null, end_reason: null }];

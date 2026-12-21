@@ -11,7 +11,7 @@ const sourceCheckResult = inlineArtifact<SourceCheckResult>({
 
 export default defineStage({
   name: 'vault-sync-check-sources',
-  description: 'Looks at how the latest run of each of the six source workflows ended. The copy only takes items a ' +
+  description: 'Looks at how the latest run of each of the five source workflows ended. The copy only takes items a ' +
     'source finished, so a source that broke would otherwise leave this workflow looking fine while its folder ' +
     'quietly goes stale. If any source failed or was partial since the last sync, this stage fails and names it, ' +
     'which makes the whole run partial. The files that were ready have already been copied and indexed by then. ' +

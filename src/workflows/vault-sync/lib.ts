@@ -6,7 +6,6 @@ export const SOURCE_JOBS = [
   'enrich-with-llm', // places
   'perfumes-build',
   'plex-profiles-build',
-  'lastfm-digest', // listening-digest
   'workouts-progress', // workouts-sync
   'media-reviews-books',
   'media-reviews-movies',
@@ -114,8 +113,6 @@ export function vaultTargetFor(
       const base = year ? `${name} (${year})` : name;
       return { folder, baseName: sanitizeFilename(base, itemKey) };
     }
-    case 'lastfm-digest':
-      return { folder: 'Listening', baseName: sanitizeFilename(prettyMonth(itemKey), itemKey) };
     case 'workouts-progress':
       return { folder: 'Workouts', baseName: sanitizeFilename(prettyMonth(itemKey), itemKey) };
     // media-reviews: detail.name is already the full display name the jobs

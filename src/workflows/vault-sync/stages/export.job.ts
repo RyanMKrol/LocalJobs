@@ -15,10 +15,10 @@ export const vaultExportResult = inlineArtifact<VaultExportResult>({
 
 export default defineStage({
   name: 'vault-sync-export',
-  description: 'Copies the markdown output of the nine source jobs across six workflows (places, perfumes, ' +
-    'plex-profiles, listening-digest, workouts-sync, and the four media-reviews categories) into the ' +
+  description: 'Copies the markdown output of the eight source jobs across five workflows (places, perfumes, ' +
+    'plex-profiles, workouts-sync, and the four media-reviews categories) into the ' +
     'second-brain vault folder, one subfolder per source (Places, Perfumes, Plex/Movies, Plex/TV, ' +
-    'Listening, Workouts, Reviews/Books, Reviews/Movies, Reviews/TV, Reviews/Albums) with prettified ' +
+    'Workouts, Reviews/Books, Reviews/Movies, Reviews/TV, Reviews/Albums) with prettified ' +
     'filenames like "10 Cloverfield Lane (2016).md". For each source ledger row it compares the row\'s ' +
     'last-updated timestamp against the marker recorded at the previous sync and re-copies only what ' +
     'changed (or what was deleted from the vault by hand), so a steady-state run is a cheap database ' +

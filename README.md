@@ -89,7 +89,7 @@ files that are half rebuilt.
 
 ## What it currently runs
 
-Twenty-six workflows, all included in this repo as working examples.
+Twenty-five workflows, all included in this repo as working examples.
 
 ### Looking after a Plex library
 
@@ -116,7 +116,6 @@ Twenty-six workflows, all included in this repo as working examples.
 | places | Turns your Google saved places into proper written profiles of each venue. |
 | perfumes | Builds a profile for every fragrance you own, with notes, accords, and a written summary. |
 | media-reviews | Pulls your own book, film, TV, and album reviews out of your website's database into markdown. |
-| listening-digest | A monthly record of what you actually listened to. |
 | spotify-plays | Keeps a log of everything you play on Spotify, which itself only remembers the last 50 tracks. |
 | spotify-watch | Tells you if the Spotify log stops being updated. |
 | artist-genres | Makes an Anki card for each new artist you have properly listened to, with three genres to learn. |

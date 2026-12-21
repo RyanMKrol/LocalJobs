@@ -21,7 +21,6 @@ import gemini from './gemini.service.js';
 import github from './github.service.js';
 import googlePlaces from './google-places.service.js';
 import hevy from './hevy.service.js';
-import lastfm from './lastfm.service.js';
 import musicbrainz from './musicbrainz.service.js';
 import plex from './plex.service.js';
 import spotify from './spotify.service.js';
@@ -71,7 +70,6 @@ const SNAPSHOT: Record<string, EffectiveLimits> = {
   github: { ratePerMinute: 30, dailyCap: 200, monthlyCap: 3_000, cacheTtlMs: 79_200_000 },
   'google-places': { ratePerMinute: 30, dailyCap: 33, monthlyCap: 1000, cacheTtlMs: 79_200_000 },
   hevy: { ratePerMinute: 20, dailyCap: 500, monthlyCap: 5_000, cacheTtlMs: 79_200_000 },
-  lastfm: { ratePerMinute: 30, cacheTtlMs: 79_200_000 },
   musicbrainz: { minIntervalMs: 1100 },
   plex: { ratePerMinute: 300, timeoutMs: 300_000, cacheTtlMs: 10_800_000 },
   spotify: { ratePerMinute: 20 },
@@ -89,7 +87,6 @@ const SERVICES = {
   github,
   'google-places': googlePlaces,
   hevy,
-  lastfm,
   musicbrainz,
   plex,
   spotify,

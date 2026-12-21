@@ -72,7 +72,7 @@ export interface VaultExportResult {
 }
 
 /**
- * Mirror the nine source jobs' markdown output into the vault folder.
+ * Mirror the eight source jobs' markdown output into the vault folder.
  * Copy-only, overwrite-on-change, never deletes. Re-copy decisions come from
  * the exporter's own work_items ledger (key `<sourceJob>::<sourceItemKey>`):
  * an item is synced when it has no exporter row yet, when the source row's

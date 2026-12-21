@@ -114,7 +114,7 @@ It is a guard, not a trigger: the workflow still starts on its own schedule and 
 how the other run ended. It checks every `LOCALJOBS_AFTER_POLL_MS` (15s) and after
 `LOCALJOBS_AFTER_MAX_WAIT_MS` (3 hours) logs a warning and starts anyway. The registry refuses an
 `after` that names an unknown workflow, the workflow itself, or a circle (`afterProblems`).
-`vault-sync` uses it for its six sources.
+`vault-sync` uses it for its five sources.
 
 ### Parallelism
 

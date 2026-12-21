@@ -143,7 +143,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 27 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 26 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -156,7 +156,6 @@ The repo ships 27 worked-example workflows under `src/workflows/`. Each one's fu
 | movie-recommendations | `movies/` | Monthly film recommender: snapshot, 8 Claude branches, merge, verify, digest |
 | tv-recommendations | `tv-recs/` | The same for TV shows |
 | workouts-sync | `workouts-sync/` | Monthly Hevy workout sync and a Claude-narrated 6-month progress report |
-| listening-digest | `listening-digest/` | Monthly Last.fm digest: the current month and the trailing three |
 | projects-sync | `projects-sync/` | Weekly GitHub repo catalogue with a Claude-summarised profile per project |
 | claude-warmer | `claude-warmer/` | Warms the Claude usage window at 06:00 and 16:00, and sends a push when the Claude CLI is logged out or cannot use the subscription |
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts, every third day |
@@ -171,7 +170,7 @@ The repo ships 27 worked-example workflows under `src/workflows/`. Each one's fu
 | plex-poster-lock | `plex-poster-lock/` | Weekly lock of every poster not yet locked |
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
-| vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run, and ends `partial` when a source newly failed |
+| vault-sync | `vault-sync/` | Daily copy of five workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run, and ends `partial` when a source newly failed |
 | spotify-plays | `spotify-plays/` | Hourly: adds the last 50 Spotify plays to a play log in the database, the only copy of that history |
 | spotify-watch | `spotify-watch/` | Hourly: sends a push when `spotify-plays` has failed or not run for about three hours |
 | artist-genres | `artist-genres/` | Weekly: an Anki card (artist, three genres) for each new artist whose album was played through at least twice in 30 days |

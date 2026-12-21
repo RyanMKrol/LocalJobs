@@ -56,10 +56,6 @@ assert.deepEqual(vaultTargetFor('plex-profiles-build', 'movie:1', 'No Year', () 
   folder: 'Plex/Movies',
   baseName: 'No Year',
 }, 'missing year omits the parenthetical');
-assert.deepEqual(vaultTargetFor('lastfm-digest', '2026-07-3month', 'Listening digest (trailing 3 months) — July 2026', noRead), {
-  folder: 'Listening',
-  baseName: 'July 2026 (Trailing 3 Months)',
-});
 assert.deepEqual(vaultTargetFor('workouts-progress', '2026-07', 'Workouts progress — 2026-07', noRead), {
   folder: 'Workouts',
   baseName: 'July 2026',

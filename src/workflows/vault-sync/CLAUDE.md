@@ -1,6 +1,6 @@
 # CLAUDE.md — src/workflows/vault-sync/
 
-A mirror that copies the markdown output of six source workflows (nine source
+A mirror that copies the markdown output of five source workflows (eight source
 jobs) into the owner's second-brain vault folder on disk. The vault is the owner's browsable
 "second brain"; this workflow is the only thing that writes into it.
 
@@ -22,14 +22,14 @@ copied are its ledger items (one row per source item under `vault-sync-export`, 
 it went in the vault). That ledger is real state: it is how the next run knows what is already
 in the vault.
 
-What it reads is other workflows' ledgers, not a stage input. The nine job names are
+What it reads is other workflows' ledgers, not a stage input. The eight job names are
 `SOURCE_JOBS` in `lib.ts`, and the stage declares them in `reads`, so the registry refuses to
 load if one of those jobs is renamed or removed. Without that, its rows would quietly stop
 being mirrored.
 
 ## What it does
 
-`vault-sync-export` (the first stage, and the product stage) enumerates the `success` `work_items` rows of the nine
+`vault-sync-export` (the first stage, and the product stage) enumerates the `success` `work_items` rows of the eight
 source jobs via `listSuccessWorkItems` and copies each row's `detail.markdown` file into the
 vault:
 
@@ -38,7 +38,6 @@ vault:
 | `enrich-with-llm` | places | `Places/` | `<detail.name>.md` |
 | `perfumes-build` | perfumes | `Perfumes/` | `<detail.name> (<CONC>).md` — concentration from the key's 3rd `__` segment |
 | `plex-profiles-build` | plex-profiles | `Plex/Movies/` or `Plex/TV/` (key prefix `movie:`/`show:`) | `<detail.name> (<year>).md` — year read from the source file's frontmatter |
-| `lastfm-digest` | listening-digest | `Listening/` | `July 2026.md` / `July 2026 (Trailing 3 Months).md` from the `YYYY-MM[-3month]` key |
 | `workouts-progress` | workouts-sync | `Workouts/` | `July 2026.md` from the `YYYY-MM` key |
 | `media-reviews-books` | media-reviews | `Reviews/Books/` | `<detail.name>.md` — the jobs already compute `Title (Author)` |
 | `media-reviews-movies` | media-reviews | `Reviews/Movies/` | `<detail.name>.md` — `Title (year)`, or bare `Title` when the site has no TMDB date |
@@ -103,7 +102,7 @@ dataDir gets). The stage also takes an injectable `vaultDir` opt for tests.
   keys each item `<sourceJob>::<sourceItemKey>` and stores the source row's `updated_at`
   at copy time. An item is re-copied only when: it has no exporter row yet, the source
   row's `updated_at` has moved (plex-profiles re-marks its row whenever Plex's own
-  `updatedAt` moves; listening/workouts re-mark on an in-month re-run), or the vault copy
+  `updatedAt` moves; workouts re-marks on an in-month re-run), or the vault copy
   was deleted by hand. A steady-state run is a pure DB compare — no file reads, no writes.
 - **Workouts per-month files (since 2026-08).** `workouts-progress` writes one file per
   month (`workouts-sync/data/out/workouts-progress-<YYYY-MM>.md`), so every ledger row
@@ -142,8 +141,8 @@ settle on.
   there, so copies left behind by a rename are listed too. An index whose content has not
   changed is not rewritten, and a changed one is replaced in one step.
 - **A failed export skips it,** and the previous indexes stay until the next good run.
-- **Never the diary.** `Diary/` is not in `INDEX_SPECS`, and a test keeps it out. Listening and
-  Workouts are left out because they hold a handful of files each.
+- **Never the diary.** `Diary/` is not in `INDEX_SPECS`, and a test keeps it out. `Listening/` and
+  `Workouts/` are left out because they hold a handful of files each.
 - A file with no frontmatter still gets a row with its path, and the run logs a warning.
 
 To build them by hand against the vault as it is now, without copying anything:
@@ -157,12 +156,18 @@ npx tsx src/workflows/vault-sync/index-cli.ts --apply    # write them
 runs log each folder's start, finish or failure to `data/index-journal.jsonl` and
 `data/index.log` in this folder.
 
+## The vault's `Listening/` folder
+
+Its notes came from the `listening-digest` workflow, removed in December 2026 when Last.fm put its
+API behind a paid plan. The notes stay in the vault (nothing is ever deleted there) but no longer
+get new ones.
+
 ## Limits / schedule
 
 Daily 07:30 (`30 7 * * *`), after the nightly perfumes (02:00) / places (03:00) /
 media-reviews (04:00) runs. The clock is only the usual case. The manifest also lists the
-six source workflows in `after` (`places`, `perfumes`, `plex-profiles`, `listening-digest`,
-`workouts-sync`, `media-reviews`), so if one of them is still running when this starts (a
+five source workflows in `after` (`places`, `perfumes`, `plex-profiles`, `workouts-sync`,
+`media-reviews`), so if one of them is still running when this starts (a
 long places night, the Saturday plex-profiles rebuild), the run waits for it to finish
 before copying anything. The wait shows in the run's log and can be cancelled, and after
 `LOCALJOBS_AFTER_MAX_WAIT_MS` the run starts anyway. `after` is not a trigger and does not
@@ -175,6 +180,6 @@ nothing meaningful to bound. No paid calls, no services — pure local file copi
 
 Deleting vault files for removed source items; syncing non-markdown artifacts
 (`progress-data.json`, `workouts-history.json`); synthesizing frontmatter for the
-listening/workouts digests (copies are byte-identical); Obsidian-specific features. Adding
+workouts reports (copies are byte-identical); Obsidian-specific features. Adding
 a new source workflow = extend `SOURCE_JOBS` + a case in `vaultTargetFor` (`lib.ts`), and an
 entry in `INDEX_SPECS` (`index-lib.ts`) if the folder is big enough to need an index.

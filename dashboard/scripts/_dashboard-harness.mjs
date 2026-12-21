@@ -519,7 +519,7 @@ const tvRecs = {
 
 // T473: fixture sets for every remaining shipped workflow that previously had NO
 // /stage-io fixture + PAGES run-detail coverage — missing-tv-seasons, workouts-sync,
-// listening-digest, projects-sync, plex-space-saver, plex-language-fix, plex-profiles,
+// projects-sync, plex-space-saver, plex-language-fix, plex-profiles,
 // vercel-daily-redeploy, tv-recommendations, perfumes. Each mirrors the SAME 3-part shape
 // as the existing sets above (`<name>Members` / `<name>WorkflowRun` + run jobs /
 // `<name>StageIo` + an `Overall` variant), matching each workflow's REAL DAG from its
@@ -583,27 +583,6 @@ const workoutsSyncPorts = twoStagePortsFixtures({
 });
 const workoutsSyncStageIo = workoutsSyncPorts.stageIo;
 const workoutsSyncStageIoOverall = workoutsSyncPorts.overall;
-
-// listening-digest — single stage: lastfm-digest.
-const listeningDigestMembers = [{ job_name: 'lastfm-digest', depends_on: [] }];
-const listeningDigestWorkflowRun = workflowRun({ id: 'listening-digest-run', workflow_name: 'listening-digest' });
-const listeningDigestRunJobs = listeningDigestMembers.map((m, i) => run({
-  id: `listening-digest-${i}`, job_name: m.job_name, status: 'success', workflow_run_id: 'listening-digest-run',
-}));
-// A ports stage: the folder of digests is its declared output, and the two digests
-// a run writes are its items (each previews its markdown file).
-const listeningDigestRows = [
-  { id: 'lastfm-digest:2026-06', jobName: 'lastfm-digest', itemKey: '2026-06', status: 'success', title: 'Listening digest — June 2026', fields: [], preview: { path: 'listening-digest/data/out/listening-digest-2026-06.md', format: 'markdown' } },
-  { id: 'lastfm-digest:2026-06-3month', jobName: 'lastfm-digest', itemKey: '2026-06-3month', status: 'success', title: 'Listening digest (trailing 3 months) — June 2026', fields: [], preview: { path: 'listening-digest/data/out/listening-digest-2026-06-3month.md', format: 'markdown' } },
-];
-const listeningDigestIo = singleOutputIo('lastfm-digest', [portsArtifact({
-  job: 'lastfm-digest', port: 'digests', artifactKey: 'listening-digests', storage: 'dir', format: 'markdown',
-  description: 'The monthly listening digests: listening-digest-<YYYY-MM>.md and its trailing three month companion.',
-  summary: '14 digest(s)', itemCount: 14,
-  sample: [{ id: 'listening-digest-2026-06.md', title: '2026-06', preview: { path: 'listening-digest/data/out/listening-digest-2026-06.md', format: 'markdown' } }],
-})], listeningDigestRows);
-const listeningDigestStageIo = listeningDigestIo.stage;
-const listeningDigestStageIoOverall = listeningDigestIo.overall;
 
 // projects-sync — github-sync -> project-summarize (linear, 2 stages).
 const projectsSyncMembers = [
@@ -1379,12 +1358,6 @@ function fixtureForRaw(pathname, searchParams) {
     return workoutsSyncStageIo[job] ?? { inputs: [], outputs: [], predecessorJobs: [], job };
   }
   if (pathname === '/api/workflow-runs/workouts-sync-run') return { run: workoutsSyncWorkflowRun, jobs: workoutsSyncRunJobs, logs, gates: workoutsSyncPorts.gates };
-  if (pathname === '/api/workflow-runs/listening-digest-run/stage-io') {
-    if (searchParams?.get('overall') === 'true') return listeningDigestStageIoOverall;
-    const job = searchParams?.get('job');
-    return listeningDigestStageIo[job] ?? { inputs: [], outputs: [], predecessorJobs: [], job };
-  }
-  if (pathname === '/api/workflow-runs/listening-digest-run') return { run: listeningDigestWorkflowRun, jobs: listeningDigestRunJobs, logs, gates: [] };
   if (pathname === '/api/workflow-runs/projects-sync-run/stage-io') {
     if (searchParams?.get('overall') === 'true') return projectsSyncStageIoOverall;
     const job = searchParams?.get('job');
@@ -1515,9 +1488,6 @@ function fixtureForRaw(pathname, searchParams) {
   if (pathname === '/api/workflows/workouts-sync') {
     return { workflow: workflow({ name: 'workouts-sync', category: 'regular-maintenance', jobs: workoutsSyncMembers, gates: [] }) };
   }
-  if (pathname === '/api/workflows/listening-digest') {
-    return { workflow: workflow({ name: 'listening-digest', category: 'regular-maintenance', jobs: listeningDigestMembers, gates: [] }) };
-  }
   if (pathname === '/api/workflows/projects-sync') {
     return { workflow: workflow({ name: 'projects-sync', category: 'regular-maintenance', jobs: projectsSyncMembers, gates: [] }) };
   }
@@ -1540,7 +1510,7 @@ function fixtureForRaw(pathname, searchParams) {
     return { workflow: workflow({ name: 'perfumes', category: 'second-brain', jobs: perfumesMembers, gates: perfumesGates.map(({ state, ...g }) => g) }) };
   }
   if (pathname === '/api/workflows/vault-sync') {
-    return { workflow: workflow({ name: 'vault-sync', category: 'second-brain', jobs: vaultSyncMembers, gates: [], after: ['places', 'perfumes', 'plex-profiles', 'listening-digest', 'workouts-sync', 'media-reviews'] }) };
+    return { workflow: workflow({ name: 'vault-sync', category: 'second-brain', jobs: vaultSyncMembers, gates: [], after: ['places', 'perfumes', 'plex-profiles', 'workouts-sync', 'media-reviews'] }) };
   }
   if (pathname === '/api/workflows/plex-library-guard') {
     return { workflow: workflow({ name: 'plex-library-guard', category: 'regular-maintenance', jobs: plexLibraryGuardMembers, gates: [] }) };
@@ -1701,7 +1671,6 @@ export const PAGES = [
   { name: 'workflow-run-claude-warmer', path: '/workflow-runs/claude-warmer-run', waitFor: ['.rf-dag-node'] },
   { name: 'workflow-run-missing-tv-seasons', path: '/workflow-runs/missing-tv-seasons-run', waitFor: ['.rf-dag-node'] },
   { name: 'workflow-run-workouts-sync',      path: '/workflow-runs/workouts-sync-run',      waitFor: ['.rf-dag-node'] },
-  { name: 'workflow-run-listening-digest',   path: '/workflow-runs/listening-digest-run',   waitFor: ['.rf-dag-node'] },
   { name: 'workflow-run-projects-sync',      path: '/workflow-runs/projects-sync-run',      waitFor: ['.rf-dag-node'] },
   { name: 'workflow-run-plex-space-saver',   path: '/workflow-runs/plex-space-saver-run',   waitFor: ['.rf-dag-node'] },
   { name: 'workflow-run-plex-language-fix',  path: '/workflow-runs/plex-language-fix-run',  waitFor: ['.rf-dag-node'] },

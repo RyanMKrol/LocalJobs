@@ -17,12 +17,11 @@ import { activeWorkflowRunId, listWorkflowRunsForWorkflow } from '../../db/store
 
 export const STATUS_FILE = '.sync-status.json';
 
-/** The six source workflows and the vault folders each one fills. */
+/** The five source workflows and the vault folders each one fills. */
 export const SOURCE_WORKFLOWS: readonly { workflow: string; folders: string[] }[] = [
   { workflow: 'places', folders: ['Places'] },
   { workflow: 'perfumes', folders: ['Perfumes'] },
   { workflow: 'plex-profiles', folders: ['Plex/Movies', 'Plex/TV'] },
-  { workflow: 'listening-digest', folders: ['Listening'] },
   { workflow: 'workouts-sync', folders: ['Workouts'] },
   { workflow: 'media-reviews', folders: ['Reviews/Books', 'Reviews/Movies', 'Reviews/TV', 'Reviews/Albums'] },
 ];

@@ -1197,7 +1197,7 @@ await test('isWithin: nesting yes; siblings / traversal / absolute escapes no', 
 // ── The Overall tab of a run recorded with no ports (the legacy mapping). ──
 {
   // T448: a genuinely single-wave workflow (every job independent, no dependsOn
-  // edges — e.g. plex-space-saver/claude-warmer/listening-digest in production)
+  // edges, e.g. plex-space-saver/claude-warmer in production)
   // must show an EMPTY inputs list on the Overall tab, not a duplicate of outputs.
   syncJob({ name: 't448-solo', run: async () => {} });
   syncWorkflow({ name: 't448-solo-wf', jobs: [{ job: 't448-solo' }] });
