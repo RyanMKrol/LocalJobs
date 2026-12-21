@@ -118,6 +118,7 @@ Twenty-six workflows, all included in this repo as working examples.
 | media-reviews | Pulls your own book, film, TV, and album reviews out of your website's database into markdown. |
 | listening-digest | A monthly record of what you actually listened to. |
 | spotify-plays | Keeps a log of everything you play on Spotify, which itself only remembers the last 50 tracks. |
+| spotify-watch | Tells you if the Spotify log stops being updated. |
 | artist-genres | Makes an Anki card for each new artist you have properly listened to, with three genres to learn. |
 | workouts-sync | Syncs your workout history and writes a six-month progress report per exercise. |
 | projects-sync | Catalogues your GitHub repos and writes a summary of what each project is. |

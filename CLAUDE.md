@@ -143,7 +143,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 26 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 27 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -173,6 +173,7 @@ The repo ships 26 worked-example workflows under `src/workflows/`. Each one's fu
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
 | vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run, and ends `partial` when a source newly failed |
 | spotify-plays | `spotify-plays/` | Hourly: adds the last 50 Spotify plays to a play log in the database, the only copy of that history |
+| spotify-watch | `spotify-watch/` | Hourly: sends a push when `spotify-plays` has failed or not run for about three hours |
 | artist-genres | `artist-genres/` | Weekly: an Anki card (artist, three genres) for each new artist whose album was played through at least twice in 30 days |
 | padel-alerts | `padel-alerts/` | Every five minutes: emails once per event when a watched padel session has a free place on sale |
 

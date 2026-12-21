@@ -52,6 +52,9 @@ export async function runDeliver(ctx: JobContext, artists: NewArtist[], picks: S
         return { genres, noteId, unverified: pick.unverified };
       });
   } finally {
+    const flagged = out.added.filter((a) => Object.values(picks).some((p) => p.name === a.artist && p.unverified));
+    ctx.log(`${out.added.length} card(s) added, ${out.alreadyInDeck.length} already in the deck, ${flagged.length} with genres to check` +
+      (flagged.length > 0 ? `: ${flagged.map((a) => a.artist).join(', ')}` : ''));
     // Cards added before a failure should still reach the phone.
     if (out.added.length > 0) {
       try {

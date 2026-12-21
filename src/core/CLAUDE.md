@@ -113,10 +113,11 @@ only place that decides whether to send one:
 - `workflowNotificationBody` in `notifier.ts` writes the roll-up and counts lines
   (`N done · N failed · N not attempted · N stuck`, empty fragments left out). A tally lookup can
   never block a push: on any throw the body falls back to the roll-up line.
-- `push` in `notifier.ts` is the sender. Three workflows call it directly, outside all of the above:
-  `claude-warmer` (the Claude login alert), `padel-alerts` (its own status alert) and
-  `spotify-plays` (polling has stopped, or the login is running out). They run many times a day, have
-  run notifications switched off, and each remembers what it already told. Anything else uses
+- `push` in `notifier.ts` is the sender. Four workflows call it directly, outside all of the above:
+  `claude-warmer` (the Claude login alert), `padel-alerts` (its own status alert),
+  `spotify-plays` (the login, or plays that may have been missed) and `spotify-watch` (polling has
+  stopped). They run several times a day and each remembers what it already told. All but
+  `spotify-watch` have run notifications switched off. Anything else uses
   `ctx.announce`.
 
 ## Scheduler (`scheduler.ts`)

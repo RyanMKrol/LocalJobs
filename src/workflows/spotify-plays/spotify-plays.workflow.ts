@@ -10,7 +10,7 @@ const workflow: WorkflowDefinition = {
     'A play is identified by its time and its track, so reading the same 50 again adds nothing twice.',
   // Clear of the stages that start on the hour and of mount-keeper at :45.
   schedule: '20 * * * *',
-  // A push per run would be 24 a day. poll.ts sends one when polling keeps failing.
+  // A push per run would be 24 a day. poll.ts and spotify-watch send the ones that matter.
   notifyEnabled: false,
   jobs: [{ job: 'spotify-plays-poll' }],
 };

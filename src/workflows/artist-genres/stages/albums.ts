@@ -16,7 +16,7 @@ export function findAlbums(log: JobContext['log'], now = new Date(), minListens 
     log(reason ? `  left out ${what}: ${reason}` : `  counts: ${what}, ${a.listens.toFixed(1)} listens`);
     return !reason;
   });
-  log(`${kept.length} of ${all.length} album(s) count`);
+  log(`${all.length} album(s) considered, ${kept.length} count`);
   return kept;
 }
 

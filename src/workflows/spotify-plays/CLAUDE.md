@@ -20,8 +20,10 @@ Things to keep:
 - **Each poll asks for the whole list, without Spotify's `after` cursor.** Tracks played offline are
   reported later with their original time. A cursor at the newest stored play would skip them. The
   key makes the overlap harmless, and it is one request either way.
-- If all 50 plays are newer than the last poll, some in between may have been missed, and the run
-  logs a warning. That takes more than 50 tracks in an hour.
+- **Missed plays.** If the log is not empty and none of the plays read was already in it, some may
+  have been missed since the newest stored one. The run logs a warning with the two times, shows them
+  in its result, and sends a push (tried again every hour until it goes out). It takes more than 50
+  tracks between two good polls, so it mostly follows an outage. Reading no new plays is not a gap.
 - Spotify does not report podcasts here. Local files have no album id and are skipped.
 
 ## The login
@@ -37,14 +39,25 @@ exactly. The only permission asked for is `user-read-recently-played`.
 
 A login lasts 180 days from the day it was approved, whatever happens in between.
 
-Until the login exists, a run logs what is missing and succeeds, so the schedule can stay on.
+Until the first login, a run logs what is missing and succeeds, so the schedule can stay on. Once a
+poll has worked, a missing login or missing app values fail the run.
 
 ## Pushes
 
 The run-end push is off (it would be 24 a day). `poll.ts` keeps `data/status.json` and sends one push:
 
-- when polling has failed for three hours, or at once when the login itself is refused
+- at once when the login is refused or has gone missing, saying to run `npm run spotify:auth`
+- when plays may have been missed
 - when the login has two weeks left
+
+Any other failure is only recorded there. The `spotify-watch` workflow reads the file and sends the
+push if polling stays broken, or is not running at all, for about three hours.
+
+## When something looks wrong
+
+Every run ends with one line: how many plays were fetched, how many were new, how many were already in
+the log, and the time of the newest. New plays are listed above it. The run page on the dashboard
+(`/workflows/spotify-plays`) shows it, and the same lines are in `run_logs`.
 
 Service: `spotify`. Client: `src/services/spotify-client.ts`, which waits out a short `Retry-After` and
 fails the run on a long one or a used-up quota. The next hour picks up what was missed.
