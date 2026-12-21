@@ -87,7 +87,7 @@ files that are half rebuilt.
 
 ## What it currently runs
 
-Twenty-four workflows, all included in this repo as working examples.
+Twenty-six workflows, all included in this repo as working examples.
 
 ### Looking after a Plex library
 
@@ -115,6 +115,8 @@ Twenty-four workflows, all included in this repo as working examples.
 | perfumes | Builds a profile for every fragrance you own, with notes, accords, and a written summary. |
 | media-reviews | Pulls your own book, film, TV, and album reviews out of your website's database into markdown. |
 | listening-digest | A monthly record of what you actually listened to. |
+| spotify-plays | Keeps a log of everything you play on Spotify, which itself only remembers the last 50 tracks. |
+| artist-genres | Makes an Anki card for each new artist you have properly listened to, with three genres to learn. |
 | workouts-sync | Syncs your workout history and writes a six-month progress report per exercise. |
 | projects-sync | Catalogues your GitHub repos and writes a summary of what each project is. |
 | vault-sync | Copies all of the above into your second-brain folder, with names a human would choose, and leaves a `.sync-status.json` saying how fresh each folder is. |
@@ -163,7 +165,8 @@ scripts/safe-restart.sh    # restart the daemon (refuses while a run is in fligh
 tail -f data/daemon.out.log
 ```
 
-Settings live in `.env`, documented in `.env.example`.
+Settings live in `.env`, documented in `.env.example`. The Spotify play log also needs a login in the
+browser, once every six months: `npm run spotify:auth`.
 
 A job process runs whatever code is on disk when it starts, while the daemon keeps the
 code it was started with. Restart the daemon after changing anything under `src/`, and

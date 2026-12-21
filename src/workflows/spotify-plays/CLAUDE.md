@@ -1,0 +1,50 @@
+# CLAUDE.md: src/workflows/spotify-plays/
+
+Every hour, at 20 past, this workflow reads the last 50 tracks played on the owner's Spotify
+account and adds the new ones to the `spotify_plays` table. Spotify serves only those 50, with no
+play counts, so the table is the only history there is. `artist-genres` reads it.
+
+| Stage | Inputs | Outputs |
+|---|---|---|
+| `spotify-plays-poll` | none | `result` (`spotify-poll`, inline: what was read and what was new) |
+
+## The log
+
+One row per play, keyed by `played_at` and `track_id`, through `src/db/store/spotify.ts`. A row holds
+the track, its artists, the album with its artists and track count, and the length. It is a table
+and not a file under `data/out` because it cannot be rebuilt: "Clear output data" leaves it alone, and
+nothing trims it.
+
+Things to keep:
+
+- **Each poll asks for the whole list, without Spotify's `after` cursor.** Tracks played offline are
+  reported later with their original time. A cursor at the newest stored play would skip them. The
+  key makes the overlap harmless, and it is one request either way.
+- If all 50 plays are newer than the last poll, some in between may have been missed, and the run
+  logs a warning. That takes more than 50 tracks in an hour.
+- Spotify does not report podcasts here. Local files have no album id and are skipped.
+
+## The login
+
+`SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` are in `.env`. `npm run spotify:auth` (from the main
+checkout) opens the approval page in the browser and saves the login to `data/spotify-auth.json`,
+which is gitignored and readable only by the owner. It is not in `.env` because Spotify can replace
+the refresh token on any refresh, and the old one then stops working, so the client has to be able
+to save the new one.
+
+The redirect address, `http://127.0.0.1:4799/callback`, must match the Spotify app's settings
+exactly. The only permission asked for is `user-read-recently-played`.
+
+A login lasts 180 days from the day it was approved, whatever happens in between.
+
+Until the login exists, a run logs what is missing and succeeds, so the schedule can stay on.
+
+## Pushes
+
+The run-end push is off (it would be 24 a day). `poll.ts` keeps `data/status.json` and sends one push:
+
+- when polling has failed for three hours, or at once when the login itself is refused
+- when the login has two weeks left
+
+Service: `spotify`. Client: `src/services/spotify-client.ts`, which waits out a short `Retry-After` and
+fails the run on a long one or a used-up quota. The next hour picks up what was missed.

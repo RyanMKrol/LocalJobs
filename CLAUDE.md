@@ -143,7 +143,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 24 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 26 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -172,6 +172,8 @@ The repo ships 24 worked-example workflows under `src/workflows/`. Each one's fu
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
 | vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run |
+| spotify-plays | `spotify-plays/` | Hourly: adds the last 50 Spotify plays to a play log in the database, the only copy of that history |
+| artist-genres | `artist-genres/` | Weekly: an Anki card (artist, three genres) for each new artist whose album was played through at least twice in 30 days |
 | padel-alerts | `padel-alerts/` | Every five minutes: emails once per event when a watched padel session has a free place on sale |
 
 ## Architecture (how it fits together)
@@ -471,6 +473,7 @@ the database needs no restart, but it must be safe to re-run.
 - **Harness backlog dashboard:** `http://localhost:4791` (separate launchd agent)
 - **Dashboard test checks:** 4796 (`mobile-check`), 4797 (`nav-check`), 4798 (`visual-check`). The
   band is unique to this repo so a second build loop on the same Mac cannot collide.
+- **Spotify login:** 4799, only while `npm run spotify:auth` is waiting for the browser
 - launchd agents: `com.ryankrol.localjobs` (daemon) and `com.ryankrol.localjobs-dashboard`.
   Install with `scripts/install-launchd.sh` and `scripts/install-dashboard-launchd.sh`.
 
