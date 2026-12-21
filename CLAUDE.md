@@ -81,6 +81,17 @@ If the working tree is dirty when a run starts, the loop stashes everything and 
 builds against stale state until someone notices. A full backlog sweep once sat uncommitted for a
 whole session. Treat "uncommitted" as "not durable".
 
+## Pull requests do not wait for the owner's review
+
+The owner's rule (21 December 2026): when Claude opens a pull request here, it has tested the change
+itself, so it merges the pull request itself. Do not ask for a review or wait for one.
+
+- Merge only when the checks under "Conventions" have passed, CI is green on the latest commit, and
+  there is no conflict or unanswered review comment.
+- This is about merging. It does not change what else needs the owner's go-ahead, or "Always restart
+  what you changed" below. Say in the final message whether the change is live on the Mini yet.
+- The build loop is separate: a task it runs still never merges or pushes (see the end of this file).
+
 ## Where to look for what
 
 The model:
