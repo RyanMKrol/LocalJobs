@@ -30,6 +30,7 @@ export default defineStage({
     'single-slot layout simply stay closed out.',
   timeoutMs: 600_000,
   maxRetries: 2,
+  product: true, // the copied files are what the workflow makes; the index stage only describes them
   outputs: { result: { artifact: vaultExportResult } },
   // The other workflows' ledgers this stage reads. Declared so the registry refuses to
   // load if one of those jobs is renamed or removed, instead of this stage quietly

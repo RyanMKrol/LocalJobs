@@ -1,19 +1,21 @@
 # CLAUDE.md — src/workflows/vault-sync/
 
-A single-stage mirror that copies the markdown output of six source workflows (nine source
+A mirror that copies the markdown output of six source workflows (nine source
 jobs) into the owner's second-brain vault folder on disk. The vault is the owner's browsable
 "second brain"; this workflow is the only thing that writes into it.
 
 ## How the stage hands data on (ports)
 
-A ports workflow with one stage (see "Ports" in the root `CLAUDE.md`):
+A ports workflow with two stages (see "Ports" in the root `CLAUDE.md`):
 
 | Stage | Inputs | Outputs |
 |---|---|---|
 | `vault-sync-export` | none | `result` (`vault-export-result`, inline: `{ synced, unchanged, failed }`) |
+| `vault-sync-index` | `exported` (the same) | `indexes` (`vault-index-result`, inline: rows, files and action per folder) |
 
 The vault is outside the repo, so the output is what the run did to it rather than the folder
-itself. The artifact type is defined in `stages/export.job.ts` (there is no `contracts.ts`). A
+itself. The artifact type is defined in `stages/export.job.ts` (the index stage's is in
+`index-contracts.ts`). A
 run that failed any item throws before writing `result`, so the stage fails. The files a run
 copied are its ledger items (one row per source item under `vault-sync-export`, holding where
 it went in the vault). That ledger is real state: it is how the next run knows what is already
@@ -26,7 +28,7 @@ being mirrored.
 
 ## What it does
 
-`vault-sync-export` (the only stage) enumerates the `success` `work_items` rows of the nine
+`vault-sync-export` (the first stage, and the product stage) enumerates the `success` `work_items` rows of the nine
 source jobs via `listSuccessWorkItems` and copies each row's `detail.markdown` file into the
 vault:
 
@@ -84,6 +86,41 @@ dataDir gets). The stage also takes an injectable `vaultDir` opt for tests.
   the vault destination lives in `detail.vaultPath` (vault-relative), a key
   `normalizeDetailPaths` ignores.
 
+## The folder indexes
+
+`vault-sync-index` runs after a successful export and writes an `_index.tsv` into each data
+folder of the vault: Places, Perfumes, Plex/Movies, Plex/TV and the four Reviews folders. An
+index has a header, then one row per file sorted by path, holding the facts questions filter
+on most. Some of those only exist in the body of a profile (runtime, resolution, scores,
+opening hours). The vault's chat sessions search the index first and read only the files they
+settle on.
+
+- **Columns** are declared in `INDEX_SPECS` (`index-lib.ts`) and documented for readers in
+  each vault folder's own `CLAUDE.md`. The order is part of that contract, because the search
+  patterns there match columns left to right. Add new columns at the end, and update the
+  vault doc in step.
+- **Plex rows are joined to the owner's reviews** on `tmdb_id`: `my_rating` and `review_date`
+  are blank when there is no review. A rating of 0 is a real rating and shows as `0`. A title
+  reviewed twice takes the later review.
+- **It reads the vault, not the ledgers.** Every index is rebuilt from the files that are
+  there, so copies left behind by a rename are listed too. An index whose content has not
+  changed is not rewritten, and a changed one is replaced in one step.
+- **A failed export skips it,** and the previous indexes stay until the next good run.
+- **Never the diary.** `Diary/` is not in `INDEX_SPECS`, and a test keeps it out. Listening and
+  Workouts are left out because they hold a handful of files each.
+- A file with no frontmatter still gets a row with its path, and the run logs a warning.
+
+To build them by hand against the vault as it is now, without copying anything:
+
+```sh
+npx tsx src/workflows/vault-sync/index-cli.ts            # dry run, prints the plan
+npx tsx src/workflows/vault-sync/index-cli.ts --apply    # write them
+```
+
+`--only Places,Plex/TV` limits it, and `--resume` carries on after a run that failed. Applied
+runs log each folder's start, finish or failure to `data/index-journal.jsonl` and
+`data/index.log` in this folder.
+
 ## Limits / schedule
 
 Daily 07:30 (`30 7 * * *`), after the nightly perfumes (02:00) / places (03:00) /
@@ -93,7 +130,7 @@ six source workflows in `after` (`places`, `perfumes`, `plex-profiles`, `listeni
 long places night, the Saturday plex-profiles rebuild), the run waits for it to finish
 before copying anything. The wait shows in the run's log and can be cancelled, and after
 `LOCALJOBS_AFTER_MAX_WAIT_MS` the run starts anyway. `after` is not a trigger and does not
-care whether the other run succeeded. The stage has a 10 minute timeout and 2 retries. No
+care whether the other run succeeded. The export has a 10 minute timeout and 2 retries, the index 5 minutes and 2 retries. No
 `inputKeys()` → not limitable: enumeration is a DB read of other jobs' ledgers, not a live
 external source, so there is no `inputKeysService` to name (T583) and a run-limit has
 nothing meaningful to bound. No paid calls, no services — pure local file copies.
@@ -103,4 +140,5 @@ nothing meaningful to bound. No paid calls, no services — pure local file copi
 Deleting vault files for removed source items; syncing non-markdown artifacts
 (`progress-data.json`, `workouts-history.json`); synthesizing frontmatter for the
 listening/workouts digests (copies are byte-identical); Obsidian-specific features. Adding
-a new source workflow = extend `SOURCE_JOBS` + a case in `vaultTargetFor` (`lib.ts`).
+a new source workflow = extend `SOURCE_JOBS` + a case in `vaultTargetFor` (`lib.ts`), and an
+entry in `INDEX_SPECS` (`index-lib.ts`) if the folder is big enough to need an index.
