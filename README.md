@@ -164,7 +164,7 @@ Day to day:
 
 ```bash
 scripts/safe-restart.sh    # restart the daemon (refuses while a run is in flight, and says when it should finish)
-tail -f data/daemon.out.log
+tail -f data/daemon.out.log   # each line starts with the time, in UTC
 ```
 
 Settings live in `.env`, documented in `.env.example`. The Spotify play log also needs a login in the
