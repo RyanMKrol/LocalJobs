@@ -74,7 +74,7 @@ a service. The job name comes from `process.argv[2]`, which the child entrypoint
 A service's `category` is a grouping label for the Integrations page, owned by the definition:
 `syncService` refreshes it on every sync and there is no override or edit endpoint. Values in
 use: `api` (most services), `cli-tool` (`claude-cli`, `vercel`), `website-scrape`
-(`fragrantica`), `local` (`fs`). A definition with none is `uncategorized`.
+(`fragrantica`), `local` (`fs`, `anki`). A definition with none is `uncategorized`.
 
 ## Shared helpers in this folder
 
@@ -84,6 +84,10 @@ use: `api` (most services), `cli-tool` (`claude-cli`, `vercel`), `website-scrape
   from env. Also `runClaudeWithRepoAccess` (the CLI with read-only access to one checked-out repo,
   used by `projects-sync`) and `salvageFrontmatterMarkdown` / `unfenceMarkdown` (clean a reply
   that came back fenced or prefixed with commentary). Every Claude-calling workflow uses it.
+
+- `spotify-client.ts`, `musicbrainz-client.ts`, `anki-client.ts`: the clients behind those three
+  services. The Spotify one owns the saved login (`data/spotify-auth.json`). The Anki one can add
+  notes and create a missing deck or note type, and nothing else.
 
 ## Authoring a service — use `defineService()`, not a hand-rolled object (T569)
 

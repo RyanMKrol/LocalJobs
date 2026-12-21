@@ -21,6 +21,7 @@ site.
 | `store/usage.ts` | The per-job spend meter (`job_usage`) |
 | `store/workflows.ts` | Workflow definitions, workflow runs, the progress roll-up, framework logs |
 | `store/services.ts` | Service definitions, the rate and quota meter, consumers, the response cache |
+| `store/spotify.ts` | The Spotify play log (`spotify_plays`) |
 | `store/admin.ts` | The stale-override audit, output reset, definition deletes, run-history and log retention, deleting a display-only ledger |
 | `store/artifacts.ts` | `run_inputs` and `run_artifacts`: what each stage was handed and committed, per run |
 
@@ -76,7 +77,8 @@ look at or change the live `data/jobs.db` must be run from the main checkout.
 `jobs`, `runs`, `run_logs`, `work_items` (with `root_key` / `parent_key` lineage),
 `work_item_runs`, `run_artifacts`, `run_inputs`, `job_usage`, `workflows`, `workflow_jobs`,
 `workflow_runs` (with `run_limit`, `selected_roots`, `resumed_from`), `workflow_run_logs`,
-`services`, `service_usage`, `service_consumers`, `service_cache`.
+`services`, `service_usage`, `service_consumers`, `service_cache`, `spotify_plays` (the one table that
+holds a workflow's own data: it cannot be rebuilt, so no reset or retention sweep may touch it).
 
 ## Who writes what
 

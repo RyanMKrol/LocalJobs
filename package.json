@@ -14,6 +14,8 @@
     "db:reset": "tsx src/db/reset.ts",
     "harness:dashboard": "HARNESS_DASHBOARD_PORT=4792 node .harness/dashboard/server.js",
     "harness:start": "bash .harness/scripts/supervise.sh",
+    "spotify:auth": "tsx scripts/spotify-auth.ts",
+    "artist-genres:dry-run": "tsx scripts/artist-genres-dry-run.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/run-tests.ts"
   },

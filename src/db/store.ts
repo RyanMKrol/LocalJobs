@@ -7,3 +7,4 @@ export * from './store/workflows.js';
 export * from './store/services.js';
 export * from './store/admin.js';
 export * from './store/artifacts.js';
+export * from './store/spotify.js';

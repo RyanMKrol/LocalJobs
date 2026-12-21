@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
+import anki from './anki.service.js';
 import claudeCli from './claude-cli.service.js';
 import dynamodb from './dynamodb.service.js';
 import fragrantica from './fragrantica.service.js';
@@ -21,7 +22,9 @@ import github from './github.service.js';
 import googlePlaces from './google-places.service.js';
 import hevy from './hevy.service.js';
 import lastfm from './lastfm.service.js';
+import musicbrainz from './musicbrainz.service.js';
 import plex from './plex.service.js';
+import spotify from './spotify.service.js';
 import tmdb from './tmdb.service.js';
 import vercel from './vercel.service.js';
 
@@ -59,6 +62,7 @@ function effective(def: {
 // env-var defaults as they existed immediately prior to the defineService() conversion
 // (see the task T569 spec / git history for the pre-migration source of each figure).
 const SNAPSHOT: Record<string, EffectiveLimits> = {
+  anki: {},
   'claude-cli': {},
   dynamodb: { ratePerMinute: 30, dailyCap: 1666, monthlyCap: 50_000, cacheTtlMs: 79_200_000 },
   fragrantica: { minIntervalMs: 12_000, maxJitterMs: 6000 },
@@ -68,12 +72,15 @@ const SNAPSHOT: Record<string, EffectiveLimits> = {
   'google-places': { ratePerMinute: 30, dailyCap: 33, monthlyCap: 1000, cacheTtlMs: 79_200_000 },
   hevy: { ratePerMinute: 20, dailyCap: 500, monthlyCap: 5_000, cacheTtlMs: 79_200_000 },
   lastfm: { ratePerMinute: 30, cacheTtlMs: 79_200_000 },
+  musicbrainz: { minIntervalMs: 1100 },
   plex: { ratePerMinute: 300, timeoutMs: 300_000, cacheTtlMs: 10_800_000 },
+  spotify: { ratePerMinute: 20 },
   tmdb: { ratePerMinute: 600, cacheTtlMs: 79_200_000 },
   vercel: { dailyCap: 3, monthlyCap: 30 },
 };
 
 const SERVICES = {
+  anki,
   'claude-cli': claudeCli,
   dynamodb,
   fragrantica,
@@ -83,7 +90,9 @@ const SERVICES = {
   'google-places': googlePlaces,
   hevy,
   lastfm,
+  musicbrainz,
   plex,
+  spotify,
   tmdb,
   vercel,
 };

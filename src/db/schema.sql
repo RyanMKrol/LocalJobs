@@ -317,3 +317,18 @@ CREATE TABLE IF NOT EXISTS run_inputs (
   UNIQUE(workflow_run_id, cycle, job_name, port, producer_job)
 );
 CREATE INDEX IF NOT EXISTS idx_run_inputs_wf ON run_inputs(workflow_run_id, job_name);
+
+-- The Spotify play log: one row per play, added by the `spotify-plays` workflow. Spotify only
+-- serves the last 50 plays, so this is the only copy of the history. Never trimmed or reset.
+CREATE TABLE IF NOT EXISTS spotify_plays (
+  played_at          TEXT NOT NULL,          -- ISO, UTC, with milliseconds
+  track_id           TEXT NOT NULL,
+  track_name         TEXT NOT NULL,
+  artists_json       TEXT NOT NULL,          -- [{ id, name }] of the track
+  album_id           TEXT NOT NULL,
+  album_name         TEXT NOT NULL,
+  album_artists_json TEXT NOT NULL,          -- [{ id, name }] of the album
+  album_total_tracks INTEGER NOT NULL,
+  duration_ms        INTEGER NOT NULL,
+  PRIMARY KEY (played_at, track_id)
+);
