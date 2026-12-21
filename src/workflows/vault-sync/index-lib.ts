@@ -24,6 +24,8 @@ export interface RowContext {
   reviews: ReadonlyMap<string, ReviewFacts>;
   /** tmdb_ids in the matching Plex library (Reviews/Movies and Reviews/TV). */
   plexIds: ReadonlySet<string>;
+  /** Paths of profiles that another profile of the same title replaces (Plex folders). */
+  duplicates: ReadonlySet<string>;
 }
 
 function scalar(raw: string): unknown {
@@ -168,6 +170,7 @@ const PLEX_TAIL: Column[] = [
   ['content_rating', fm('content_rating')],
   ['countries', fm('countries')],
   ['tmdb_id', fm('tmdb_id')],
+  ['duplicate', (f, ctx) => (ctx.duplicates.has(f.path) ? 'yes' : '')],
 ];
 
 const SCREEN_REVIEW: Column[] = [
@@ -324,6 +327,32 @@ export function reviewsByTmdbId(files: readonly ParsedFile[]): Map<string, Revie
     const facts = { rating: cell(f.fm.rating), date: cell(f.fm.date) };
     const seen = out.get(id);
     if (id && (!seen || facts.date > seen.date)) out.set(id, facts);
+  }
+  return out;
+}
+
+/**
+ * The profiles that are not the newest one for their tmdb_id. Plex gives a title a
+ * new key when it is re-added, which makes a second profile, and the vault never
+ * deletes the first. Without this, counting rows overstates the library.
+ */
+export function duplicatePaths(files: readonly ParsedFile[]): Set<string> {
+  const newest = new Map<string, ParsedFile>();
+  const out = new Set<string>();
+  const newer = (a: ParsedFile, b: ParsedFile): boolean => {
+    const [x, y] = [cell(a.fm.updated_at), cell(b.fm.updated_at)];
+    return x === y ? Number(a.fm.rating_key) > Number(b.fm.rating_key) : x > y;
+  };
+  for (const f of files) {
+    const id = cell(f.fm.tmdb_id);
+    if (!id) continue;
+    const seen = newest.get(id);
+    if (!seen || newer(f, seen)) {
+      if (seen) out.add(seen.path);
+      newest.set(id, f);
+    } else {
+      out.add(f.path);
+    }
   }
   return out;
 }

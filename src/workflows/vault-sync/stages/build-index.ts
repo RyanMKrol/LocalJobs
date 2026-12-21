@@ -8,6 +8,7 @@ import {
   INDEX_FILE,
   INDEX_SPECS,
   cell,
+  duplicatePaths,
   parseFrontmatter,
   renderIndex,
   reviewsByTmdbId,
@@ -51,6 +52,7 @@ export function indexFolder(vaultDir: string, spec: IndexSpec, apply: boolean): 
   const content = renderIndex(spec, files, {
     reviews: reviewsByTmdbId(joined(spec.reviewsFrom)),
     plexIds: new Set(joined(spec.plexFrom).map((f) => cell(f.fm.tmdb_id)).filter(Boolean)),
+    duplicates: spec.reviewsFrom ? duplicatePaths(files) : new Set(),
   });
 
   const target = join(vaultDir, spec.folder, INDEX_FILE);

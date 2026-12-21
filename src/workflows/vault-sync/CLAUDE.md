@@ -102,6 +102,9 @@ settle on.
 - **Plex rows are joined to the owner's reviews** on `tmdb_id`: `my_rating` and `review_date`
   are blank when there is no review. A rating of 0 is a real rating and shows as `0`. A title
   reviewed twice takes the later review.
+- **`duplicate`** (Plex only, last column) marks every profile except the most recently updated
+  one for a `tmdb_id`. Plex gives a re-added title a new key, which makes a second profile, and
+  the vault never deletes the first, so about one profile in five is a repeat.
 - **It reads the vault, not the ledgers.** Every index is rebuilt from the files that are
   there, so copies left behind by a rename are listed too. An index whose content has not
   changed is not rewritten, and a changed one is replaced in one step.
