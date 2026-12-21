@@ -1,8 +1,7 @@
 import { join } from 'node:path';
-import { callService } from '../../../core/services.js';
 import { isIgnoredLibrary, selectedPosterKey } from '../../../core/plex-posters.js';
 import { writeFileAtomic, type JobContext } from '../../../engine/index.js';
-import { CHANGE_LIST_CAP, assertArchiveReady, classifyChange, diffSnapshots, identityKey, label, listArchiveImages, mapPool, readManifest, snapshotFileName } from '../lib.js';
+import { CHANGE_LIST_CAP, archiveStep, assertArchiveReady, classifyChange, diffSnapshots, identityKey, label, listArchiveImages, mapPool, readManifest, snapshotFileName } from '../lib.js';
 import type { BackupReport, PosterChange, PosterSet, SnapshotManifest } from '../types.js';
 
 /** After this many questions Plex did not answer, stop asking. */
@@ -39,8 +38,8 @@ export async function runRecord(ctx: JobContext, set: PosterSet, opts: { archive
   const selectedPoster = opts.selectedPoster ?? selectedPosterKey;
   const watched = (library: string) => !isIgnoredLibrary(library, opts.ignoredLibraries);
   ctx.log(`plex-posters-record starting: ${set.items.length} title(s), archive at ${archiveDir || '(not set)'}`);
-  await callService('fs', async () => assertArchiveReady(archiveDir));
-  const archived = await callService('fs', async () => listArchiveImages(archiveDir));
+  await archiveStep(ctx, 'checking that the share is mounted', () => assertArchiveReady(archiveDir));
+  const archived = await archiveStep(ctx, 'listing the images', () => listArchiveImages(archiveDir));
   const missing = set.items.filter((i) => i.image && !archived.has(i.image.file));
   if (missing.length > 0) {
     throw new Error(
@@ -50,7 +49,7 @@ export async function runRecord(ctx: JobContext, set: PosterSet, opts: { archive
   }
   ctx.log(`Every image this snapshot names is in the archive (${archived.size} image(s) held in total)`);
 
-  const previous = await callService('fs', async () => readManifest(join(archiveDir, 'latest.json')));
+  const previous = await archiveStep(ctx, 'reading latest.json', () => readManifest(join(archiveDir, 'latest.json')));
   // A title whose poster failed to download is left out of the comparison on both
   // sides: it is recorded with no image, and that is a failure to report (the
   // alert stage does), not a poster that changed.
@@ -106,10 +105,8 @@ export async function runRecord(ctx: JobContext, set: PosterSet, opts: { archive
   };
   const snapshotFile = `snapshots/${snapshotFileName(createdAt)}`;
   const json = `${JSON.stringify(manifest, null, 2)}\n`;
-  await callService('fs', async () => {
-    writeFileAtomic(join(archiveDir, snapshotFile), json);
-    writeFileAtomic(join(archiveDir, 'latest.json'), json);
-  });
+  await archiveStep(ctx, `writing ${snapshotFile}`, () => writeFileAtomic(join(archiveDir, snapshotFile), json));
+  await archiveStep(ctx, 'writing latest.json', () => writeFileAtomic(join(archiveDir, 'latest.json'), json));
   ctx.log(`Wrote ${snapshotFile} and latest.json (${(json.length / 1_000_000).toFixed(1)} MB each)`);
 
   const distinct = new Map<string, number>();

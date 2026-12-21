@@ -10,7 +10,7 @@ import { announcingContext } from '../../engine/testing/announce.js';
 import { getWorkItem } from '../../db/store.js';
 import { plexPostersConfig } from './config.js';
 import { backupReport, posterList, posterSet } from './contracts.js';
-import { ARCHIVE_MARKER, assertArchiveReady, classifyChange, diffSnapshots, failureTolerance, identityKey, label, listArchiveImages, sha1, snapshotFileName, storeImage } from './lib.js';
+import { archiveStep, ARCHIVE_MARKER, assertArchiveReady, classifyChange, diffSnapshots, failureTolerance, identityKey, label, listArchiveImages, sha1, snapshotFileName, storeImage } from './lib.js';
 import { ALERT_JOB, runAlert } from './stages/alert.js';
 import { runFetch } from './stages/fetch.js';
 import { runList, type PlexGetter } from './stages/list.js';
@@ -487,4 +487,14 @@ test('config: under test the archive folder is never taken from the environment'
     else process.env.PLEX_POSTER_ARCHIVE_DIR = saved;
   }
   assert.equal(plexPostersConfig.listOut.includes('/src/workflows/plex-posters/data/'), false, 'working files go to a scratch folder under test');
+});
+
+test('each archive step logs before it starts, how long it took, and a failure', async () => {
+  const c = ctx();
+  let logsWhenRunning = 0;
+  assert.equal(await archiveStep(c, 'listing the images', () => { logsWhenRunning = c.logs.length; return 7; }), 7);
+  assert.equal(logsWhenRunning, 1, 'the start line is out before the work begins, so a hang names its step');
+  assert.match(c.logs[1], /^Archive: listing the images: done in \d+\.\ds$/);
+  await assert.rejects(() => archiveStep(c, 'reading latest.json', () => { throw new Error('share gone'); }), /share gone/);
+  assert.match(c.logs[3], /^Archive: reading latest\.json: failed after \d+\.\ds: share gone$/);
 });
