@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDag, DagError } from '../engine/dag.js';
 import { configureEngine } from '../engine/host.js';
 import { validateWorkflowContracts, workflowMode } from '../engine/ports.js';
-import { notifyWorkflow } from '../core/notifier.js';
+import { settleRun } from '../core/run-notifications.js';
 import { parseQuietHours, scheduleProblem } from '../core/quiet-hours.js';
 import { config } from '../config.js';
 import { registerService } from '../core/services.js';
@@ -111,13 +111,13 @@ export function getJobDefinition(name: string): JobDefinition | undefined {
 }
 
 // Connect the workflow engine to THIS application: the engine asks the registry
-// for the jobs a workflow names, and hands finished runs to the notifier. The
+// for the jobs a workflow names, and hands finished runs to `settleRun`, which decides what is worth a push. The
 // engine itself imports neither (see src/engine/host.ts), so this is the one
 // place the two meet. Installed as soon as the registry loads, which every
 // process that runs or serves workflows does.
 configureEngine({
   getJob: getJobDefinition,
-  notify: ({ workflow, workflowRunId, status, log }) => notifyWorkflow(workflow.name, workflowRunId, status, log),
+  notify: (run) => settleRun(run, { getJob: getJobDefinition }),
 });
 
 // ──────────────────────────────── services ────────────────────────────────

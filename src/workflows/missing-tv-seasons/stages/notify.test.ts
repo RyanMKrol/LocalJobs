@@ -1,5 +1,5 @@
 // Notify-stage tests — dedup + digest aggregation against the work_items ledger.
-// Hermetic: NO live push (an injected capture fn), synthetic missing-seasons file,
+// Hermetic: what is announced is captured, synthetic missing-seasons file,
 // scratch DB (npm test points LOCALJOBS_DB at /tmp). Covers: first run = one digest
 // of the whole backlog; a (show, season) already in the ledger is NOT re-notified;
 // a freshly-added season aggregates into a new single digest; nothing-new = no push.
@@ -8,23 +8,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getWorkItem, isWorkItemDone } from '../../../db/store.js';
-import type { JobContext } from '../../../core/types.js';
+import type { Announcement } from '../../../engine/index.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
 import { NOTIFY_JOB, buildDigest, pairKey, runNotify } from './notify.js';
 import type { MissingSeasonsFile } from '../types.js';
-
-function fakeCtx(): JobContext {
-  return {
-    log() {},
-    progress() {},
-    selectedRoots: () => null,
-    rootAllowed: () => true,
-  };
-}
-
-interface CapturedPush {
-  title: string;
-  body: string;
-}
 
 // ── buildDigest aggregates count + body ──
 const digest = buildDigest([
@@ -33,8 +20,7 @@ const digest = buildDigest([
 ]);
 assert.equal(digest.count, 4, 'counts every (show, season) pair');
 assert.match(digest.title, /4 new seasons/);
-assert.match(digest.body, /Futurama S8–S10/);
-assert.match(digest.body, /Bridgerton S4/);
+assert.equal(digest.body, 'Futurama S8–S10\nBridgerton S4', 'one show per line');
 assert.equal(buildDigest([{ title: 'X', tmdbId: 1, seasons: [2] }]).title, '📺 1 new season available', 'singular');
 console.log('  ✓ buildDigest aggregates and pluralises');
 
@@ -60,13 +46,9 @@ const backlog: MissingSeasonsFile = {
 
 // Run 1 — first run sends ONE digest of the whole backlog and marks the ledger.
 {
-  const sent: CapturedPush[] = [];
-  const push = (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
+  const sent: Announcement[] = [];
   writeMissing(backlog);
-  await runNotify(fakeCtx(), { push, now: NOW, missingFile });
+  await runNotify(announcingContext(sent), { now: NOW, missingFile });
   assert.equal(sent.length, 1, 'first run sends exactly ONE digest');
   assert.equal(sent[0].title, '📺 3 new seasons available', 'digest counts all 3 backlog seasons');
   assert.match(sent[0].body, /Futurama S8–S9/);
@@ -85,23 +67,15 @@ const backlog: MissingSeasonsFile = {
 
 // Run 2 — same backlog, nothing new → NO push sent.
 {
-  const sent: CapturedPush[] = [];
-  const push = (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
-  await runNotify(fakeCtx(), { push, now: NOW, missingFile });
+  const sent: Announcement[] = [];
+  await runNotify(announcingContext(sent), { now: NOW, missingFile });
   assert.equal(sent.length, 0, 'a re-run with no new seasons sends nothing');
   console.log('  ✓ re-run with nothing new sends no push (dedup)');
 }
 
 // Run 3 — Futurama gains S10; only the NEW season is notified, in one digest.
 {
-  const sent: CapturedPush[] = [];
-  const push = (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
+  const sent: Announcement[] = [];
   const grown: MissingSeasonsFile = {
     ...backlog,
     shows: [
@@ -110,7 +84,7 @@ const backlog: MissingSeasonsFile = {
     ],
   };
   writeMissing(grown);
-  await runNotify(fakeCtx(), { push, now: NOW, missingFile });
+  await runNotify(announcingContext(sent), { now: NOW, missingFile });
   assert.equal(sent.length, 1, 'one digest for the new season');
   assert.equal(sent[0].title, '📺 1 new season available', 'only S10 is new');
   assert.match(sent[0].body, /Futurama S10/);
@@ -119,7 +93,7 @@ const backlog: MissingSeasonsFile = {
   console.log('  ✓ a newly-completed season notifies once, not the already-known ones');
 }
 
-// Run 4 — the digest push fails: run() must throw, and none of the newly-detected
+// Run 4 — the announcement cannot be saved: run() must throw, and none of the newly-detected
 // pairs should be marked notified (so they're retried next run).
 {
   const FAILPUSH = 9977001;
@@ -130,15 +104,14 @@ const backlog: MissingSeasonsFile = {
     ],
     unverifiable: [],
   };
-  const push = (async () => ({ ok: false, error: 'ntfy 500' })) as unknown as typeof import('../../../core/notifier.js').push;
   writeMissing(failBacklog);
   await assert.rejects(
-    () => runNotify(fakeCtx(), { push, now: NOW, missingFile }),
-    /Digest push failed/,
-    'a failed push rejects the run',
+    () => runNotify(announcingContext([], { fails: true }), { now: NOW, missingFile }),
+    /could not save the announcement/,
+    'the failure reaches the run',
   );
-  assert.equal(isWorkItemDone(NOTIFY_JOB, pairKey(FAILPUSH, 2), 1), false, 'undelivered season is NOT marked notified');
-  console.log('  ✓ a failed digest push throws and leaves the pair un-notified for retry');
+  assert.equal(isWorkItemDone(NOTIFY_JOB, pairKey(FAILPUSH, 2), 1), false, 'unsaved season is NOT marked notified');
+  console.log('  ✓ an announcement that cannot be saved leaves the pair un-notified for retry');
 }
 
 console.log('  ✓ plex notify dedup/digest tests passed');

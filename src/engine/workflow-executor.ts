@@ -2,6 +2,7 @@ import { engineHost, getJob as getJobDefinition } from './host.js';
 import {
   addWorkflowLog,
   createWorkflowRun,
+  dropUnsentNotifications,
   setWorkflowRunSelectedRoots,
   finishWorkflowRun,
   getWorkflow,
@@ -28,6 +29,7 @@ import {
   setRunNoop,
   workflowProgressSignature,
   workflowRunAdvancedAnyItem,
+  workflowRunItemTally,
   type FinalWorkflowRunStatus,
   type WorkflowProgressSignature,
 } from '../db/store.js';
@@ -84,6 +86,21 @@ export function effectiveWorkflowNotifyEnabled(def: WorkflowDefinition): boolean
   const row = getWorkflow(def.name);
   if (row) return row.notify_enabled !== 0;
   return def.notifyEnabled !== false;
+}
+
+/**
+ * Give a settled run to the host, which decides whether it is worth a notification.
+ * A workflow whose notifications are switched off (read fresh each run, so the
+ * dashboard toggle applies to the next run) is muted completely: what its stages
+ * announced is thrown away.
+ */
+async function handToHost(def: WorkflowDefinition, workflowRunId: string, status: FinalWorkflowRunStatus, log: (m: string, l?: LogLevel) => void): Promise<void> {
+  if (!effectiveWorkflowNotifyEnabled(def)) {
+    const dropped = dropUnsentNotifications(workflowRunId);
+    log(`Notifications disabled for workflow "${def.name}" — skipping push notification${dropped > 0 ? ` (${dropped} announcement(s) dropped)` : ''}`);
+    return;
+  }
+  await engineHost().notify?.({ workflow: def, workflowRunId, status, log });
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -678,11 +695,16 @@ async function runWorkflowInner(
   // maps to ⚠️ + 'high' priority in notifyWorkflow, so a stall actually reaches
   // the phone instead of blending into the nightly green ticks.
   const stalled = stalledJobs.size > 0;
+  // A stage is meant to fail itself when any of its items failed. This catches one
+  // that logged the failure and returned success anyway, so it can't pass silently.
+  // It reads each item's current status, so one that a retry fixed does not count.
+  const failedItems = workflowRunItemTally(workflowRunId).failed;
+  const incomplete = stalled || failedItems > 0;
   const status: FinalWorkflowRunStatus = controller.signal.aborted
     ? 'cancelled'
     : statuses.length === 0 ? 'failed'
-    : !anyRealWork && statuses.every((s) => s === 'success') && !stalled ? 'skipped'
-    : statuses.every((s) => s === 'success') ? (stalled ? 'partial' : 'success')
+    : !anyRealWork && statuses.every((s) => s === 'success') && !incomplete ? 'skipped'
+    : statuses.every((s) => s === 'success') ? (incomplete ? 'partial' : 'success')
     : statuses.some((s) => s === 'success') ? 'partial'
     : 'failed';
   if (stalled) {
@@ -692,6 +714,9 @@ async function runWorkflowInner(
       'warn',
     );
   }
+  if (failedItems > 0 && status === 'partial') {
+    log(`Workflow "${def.name}" is PARTIAL — ${failedItems} item(s) failed during this run.`, 'warn');
+  }
   finished = true;
   const cancelReason = controller.signal.aborted
     ? (typeof controller.signal.reason === 'string' ? controller.signal.reason : 'cancelled')
@@ -700,17 +725,7 @@ async function runWorkflowInner(
   log(status === 'cancelled'
     ? `Workflow "${def.name}" cancelled${cancelReason ? ` (${cancelReason})` : ''}`
     : `Workflow "${def.name}" finished: ${status}`);
-  // notifyWorkflow accepts WorkflowRunStatus; a 'skipped' (noop) run is
-  // quiet/benign — map it to 'success' for the aggregate notification.
-  const notifyStatus = status === 'skipped' ? 'success' : status;
-  // Gate the single T189 aggregate notification on the EFFECTIVE notifyEnabled
-  // (T285) — user override when set, else the manifest default (true). Read fresh
-  // each run so a dashboard toggle takes effect on the NEXT run, no restart.
-  if (effectiveWorkflowNotifyEnabled(def)) {
-    await engineHost().notify?.({ workflow: def, workflowRunId, status: notifyStatus, log });
-  } else {
-    log(`Notifications disabled for workflow "${def.name}" — skipping push notification`);
-  }
+  await handToHost(def, workflowRunId, status, log);
   return { workflowRunId };
   } catch (err) {
     // Any exception escaping the run body (e.g. a SQLITE_BUSY thrown by
@@ -734,7 +749,7 @@ async function runWorkflowInner(
       // A run that died this way used to end silently. It is a failure like any
       // other, so it reaches the phone too (best-effort: never throw from here).
       try {
-        if (effectiveWorkflowNotifyEnabled(def)) await engineHost().notify?.({ workflow: def, workflowRunId, status: 'failed', log });
+        await handToHost(def, workflowRunId, 'failed', log);
       } catch { /* notification is best-effort on this path */ }
     }
     return { workflowRunId };

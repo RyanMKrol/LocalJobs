@@ -1,10 +1,9 @@
 // Movie-domain thin wrapper over the shared recommender notify
 // (src/core/recommender/notify.ts). The stage itself (`notify.job.ts`) is built
 // by `makeNotifyStage` and does not go through this file. This wrapper
-// (`runNotify`, `buildDigest`, `NotifyOpts`, `PushFn`) is what the notify tests
+// (`runNotify`, `buildDigest`, `NotifyOpts`) is what the notify tests
 // call. The file also carries the compat re-export below.
-import { push } from '../../../core/notifier.js';
-import type { JobContext } from '../../../core/types.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
 import { runRecsNotify } from '../../../core/recommender/notify.js';
 import type { NotifyRunOpts } from '../../../core/recommender/notify.js';
 import { ensureDirs } from '../lib.js';
@@ -22,12 +21,7 @@ export { NOTIFY_JOB, gapKey } from '../../missing-movies/stages/notify.js';
 
 export { buildDigest };
 
-/** A push function shaped like core/notifier `push` (injectable for tests). */
-export type PushFn = typeof push;
-
 export interface NotifyOpts {
-  /** Override the digest push (tests). Defaults to the real `push`. */
-  push?: PushFn;
   /** Override "now" (tests). Defaults to a fresh Date. */
   now?: Date;
   /** Override the recommendations file path (tests). */
@@ -41,9 +35,9 @@ export interface NotifyOpts {
 /**
  * Terminal stage — the monthly recommendations digest. See
  * src/core/recommender/notify.ts for the full behaviour (dedup/digest/report/
- * history + the push-ok-then-mark guard).
+ * history).
  */
-export async function runNotify(ctx: JobContext, opts: NotifyOpts = {}): Promise<void> {
+export async function runNotify(ctx: AnnouncingContext, opts: NotifyOpts = {}): Promise<void> {
   ensureDirs();
   await runRecsNotify(ctx, moviesDomain, opts as NotifyRunOpts);
 }

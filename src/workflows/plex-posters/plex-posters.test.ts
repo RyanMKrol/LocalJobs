@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { JobContext } from '../../engine/index.js';
+import type { Announcement, JobContext } from '../../engine/index.js';
+import { announcingContext } from '../../engine/testing/announce.js';
 import { getWorkItem } from '../../db/store.js';
 import { plexPostersConfig } from './config.js';
 import { backupReport, posterList, posterSet } from './contracts.js';
@@ -419,16 +420,16 @@ const report = (createdAt: string, changes: PosterChange[], over: Partial<Backup
   changes, unlocked: { count: 0, sample: [] }, addedSample: [], removedSample: [], failures: [], ...over,
 });
 function pusher(ok = true) {
-  const sent: { title: string; body: string; priority?: string }[] = [];
-  return { sent, push: async (title: string, body: string, opts?: { priority?: string }) => { sent.push({ title, body, priority: opts?.priority }); return ok ? { ok: true } : { ok: false, error: 'ntfy down' }; } };
+  const sent: Announcement[] = [];
+  return { sent, ctx: announcingContext(sent, { fails: !ok }) };
 }
 const limits = { minChanged: plexPostersConfig.alertMinChanged() };
 
 test('alert: silent when nothing changed, on the first snapshot, and for an ignored library', async () => {
   const p = pusher();
-  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', []), { ...limits, push: p.push })).alerted, false);
-  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', [], { previousSnapshot: null }), { ...limits, push: p.push })).alerted, false);
-  assert.equal((await runAlert(ctx(), report('2026-11-08T04:00:00.000Z', [change('Uncle / Season 1', 'unlocked', 'Downloadable Library')]), { ...limits, push: p.push })).alerted, false);
+  assert.equal((await runAlert(p.ctx, report('2026-11-08T04:00:00.000Z', []), limits)).alerted, false);
+  assert.equal((await runAlert(p.ctx, report('2026-11-08T04:00:00.000Z', [], { previousSnapshot: null }), limits)).alerted, false);
+  assert.equal((await runAlert(p.ctx, report('2026-11-08T04:00:00.000Z', [change('Uncle / Season 1', 'unlocked', 'Downloadable Library')]), limits)).alerted, false);
   assert.deepEqual(p.sent, []);
 });
 
@@ -436,7 +437,7 @@ test('alert: ONE poster changing is enough, at high priority, naming it, the rea
   assert.equal(limits.minChanged, 1);
   const p = pusher();
   const one = report('2026-11-15T04:00:00.000Z', [change('Top Boy (2011) / Season 3', 'rematched')]);
-  const d = await runAlert(ctx(), one, { ...limits, push: p.push });
+  const d = await runAlert(p.ctx, one, limits);
   assert.deepEqual([d.alerted, d.changed, d.unexpected], [true, 1, 1]);
   assert.equal(p.sent.length, 1);
   assert.equal(p.sent[0].priority, 'high');
@@ -445,13 +446,13 @@ test('alert: ONE poster changing is enough, at high priority, naming it, the rea
   assert.match(p.sent[0].body, /snapshots\/posters-2026-11-01T04-00-00-000Z\.json/, 'the PREVIOUS snapshot, not latest.json');
   assert.equal(getWorkItem(ALERT_JOB, '2026-11-15T04:00:00.000Z')?.status, 'success');
   // The stage is retried (or run again): no second push.
-  assert.equal((await runAlert(ctx(), one, { ...limits, push: p.push })).alerted, true);
+  assert.equal((await runAlert(p.ctx, one, limits)).alerted, true);
   assert.equal(p.sent.length, 1);
 });
 
 test('alert: a week of the owner\'s own uploads is told at normal priority, with nothing to restore', async () => {
   const p = pusher();
-  const d = await runAlert(ctx(), report('2026-11-16T04:00:00.000Z', [change('Chef', 'uploaded'), change('Speed', 'uploaded')]), { ...limits, push: p.push });
+  const d = await runAlert(p.ctx, report('2026-11-16T04:00:00.000Z', [change('Chef', 'uploaded'), change('Speed', 'uploaded')]), limits);
   assert.deepEqual([d.alerted, d.changed, d.unexpected], [true, 2, 0]);
   assert.equal(p.sent[0].priority, 'default');
   assert.match(p.sent[0].title, /2 new uploads/);
@@ -462,15 +463,15 @@ test('alert: a week of the owner\'s own uploads is told at normal priority, with
 test('alert: a very large change still fits in one push, unexpected changes first', async () => {
   const p = pusher();
   const many = Array.from({ length: 300 }, (_, i) => change(`A film with quite a long title, number ${i}`, (['rematched', 'unlocked', 'online', 'removed', 'unknown', 'uploaded'] as const)[i % 6]));
-  await runAlert(ctx(), report('2026-11-17T04:00:00.000Z', many), { ...limits, push: p.push });
+  await runAlert(p.ctx, report('2026-11-17T04:00:00.000Z', many), limits);
   assert.ok(p.sent[0].body.length < 4000, `${p.sent[0].body.length} characters`);
   assert.match(p.sent[0].body, /and 40 more/);
   assert.ok(p.sent[0].body.indexOf('matched these again') < p.sent[0].body.indexOf('probably yours'));
 });
 
-test('alert: a push that cannot be sent fails the stage and leaves it free to try again', async () => {
+test('alert: an alert that cannot be saved fails the stage and leaves it free to try again', async () => {
   const p = pusher(false);
-  await assert.rejects(() => runAlert(ctx(), report('2026-11-22T04:00:00.000Z', [change('Heat', 'online')]), { ...limits, push: p.push }), /could not be sent: ntfy down/);
+  await assert.rejects(() => runAlert(p.ctx, report('2026-11-22T04:00:00.000Z', [change('Heat', 'online')]), limits), /could not save the announcement/);
   assert.equal(getWorkItem(ALERT_JOB, '2026-11-22T04:00:00.000Z'), undefined);
 });
 

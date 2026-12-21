@@ -30,12 +30,13 @@ the folder root and the artifact type (`redeployResult`) is defined in `vercel-r
 No stage declares `inputKeys()`, so the workflow is not limitable.
 
 The `result` output is `{ generatedAt, key, outcome: deployed | skipped | failed, deployUrl?,
-reason? }`. It is written whatever happened, including just before a failed deploy throws.
+reason? }`. It is written whatever happened, including just before the stage throws.
 
 ## What a stage does
 
 It reads its checkout path from its env var. If the var is unset, or the path does not exist on
-disk, it logs a warning and records a `skipped` outcome; the run does not fail. Otherwise it
+disk, it records a `skipped` outcome and then throws, so a site that was not deployed never looks
+deployed. Otherwise it
 spawns `vercel --prod --yes` with that path as `cwd`, sends every stdout and stderr line to
 `ctx.log` (the CLI prints its normal build progress on stderr, so those lines are logged as
 info, not warnings), and takes the last stdout line as the deploy URL. A non-zero exit code, a
@@ -72,13 +73,13 @@ The deploy (spawn and wait for exit) is wrapped in `callService('vercel', ...)`,
 `src/services/vercel.service.ts`: a `cli-tool` category, unpaid service with a daily and a
 monthly cap (`VERCEL_DAILY_CAP` and `VERCEL_MONTHLY_CAP`, defaults 3 and 30, see `.env.example`).
 It has no `ratePerMinute` or `minIntervalMs`, because a deploy takes minutes by itself. A
-`QuotaExceededError` from the service is caught and logged as a warning, and the outcome is
-recorded as `skipped` with a `quota-exhausted` reason. It does not fail the run, the same as an
+`QuotaExceededError` from the service is recorded as
+`skipped` with a `quota-exhausted` reason, and the stage then fails, the same as for an
 unconfigured path.
 
 Both stages draw on the same caps. With the defaults, one scheduled run uses 2 of the day's 3
 deploys, and a month of scheduled runs uses 22 of the 30, which leaves eight for runs started by
-hand. If the month's cap does run out, both stages skip until the month rolls over, unless the
+hand. If the month's cap does run out, both stages fail until the month rolls over, unless the
 cap has been raised in `.env` or on the dashboard's service limits.
 
 ## The ledger and the per-day file

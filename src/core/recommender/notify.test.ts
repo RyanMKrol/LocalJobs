@@ -1,6 +1,6 @@
 // Notify-stage tests for the shared pipeline (T561) — dedup + digest + report +
-// history against the work_items ledger, plus the push-ok-then-mark guard
-// (B11, T527). Hermetic: no live push (an injected capture fn), synthetic
+// history against the work_items ledger, plus the save-with-the-ledger guard
+// (B11, T527). Hermetic: what is announced is captured, synthetic
 // recommendations file, scratch DB. Two SYNTHETIC domains (movie-like / tv-like)
 // prove the SAME shared runRecsNotify serves differently-configured domains
 // (distinct digest wording, report heading, extra ledger detail) without
@@ -11,21 +11,11 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getWorkItem, isWorkItemDone } from '../../db/store.js';
-import type { JobContext } from '../types.js';
+import { announcingContext } from '../../engine/testing/announce.js';
+import type { Announcement } from '../../engine/index.js';
 import { runRecsNotify } from './notify.js';
 import type { Recommendation, RecommendationsFile, RecommenderConfig, RecommenderDomain } from './types.js';
 
-function fakeCtx(): JobContext {
-  return { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
-}
-
-interface CapturedPush { title: string; body: string; job: string; tags: string }
-function capturePush(sent: CapturedPush[]) {
-  return (async (title: string, body: string, opts: { job: string; tags: string }) => {
-    sent.push({ title, body, job: opts.job, tags: opts.tags });
-    return { ok: true };
-  }) as any;
-}
 
 function makeConfig(dir: string): RecommenderConfig {
   return {
@@ -61,7 +51,6 @@ function makeDomain(name: string, dir: string, extraDetail?: boolean): Recommend
       title: `${name.toUpperCase()}: ${recs.length} pick(s)`,
       body: recs.map((r) => r.title).join(' | '),
     }),
-    pushJob: name,
     pushTags: `${name}-tag`,
     reportFilename: `${name}-report.md`,
     reportHeading: `# ${name} report`,
@@ -83,11 +72,11 @@ function writeRecs(recsFile: string, recs: Recommendation[]) {
   const dir = mkdtempSync(join(tmpdir(), 'recommender-notify-movie-'));
   const domain = makeDomain('movie', dir);
   writeRecs(domain.config.recsOut, [rec(41001, 'Alpha'), rec(41002, 'Beta')]);
-  const sent: CapturedPush[] = [];
-  await runRecsNotify(fakeCtx(), domain, { push: capturePush(sent), now: NOW });
+  const sent: Announcement[] = [];
+  await runRecsNotify(announcingContext(sent), domain, { now: NOW });
 
   assert.equal(sent.length, 1, 'one digest sent');
-  assert.deepEqual(sent[0], { title: 'MOVIE: 2 pick(s)', body: 'Alpha | Beta', job: 'movie', tags: 'movie-tag' }, 'digest matches the domain\'s exact wiring (golden)');
+  assert.deepEqual(sent[0], { title: 'MOVIE: 2 pick(s)', body: 'Alpha | Beta', tags: 'movie-tag' }, 'digest matches the domain\'s exact wiring (golden)');
   assert.ok(isWorkItemDone(domain.recsJob, '41001', 1));
   const row = getWorkItem(domain.recsJob, '41001');
   const detail = JSON.parse(row?.detail ?? '{}');
@@ -108,31 +97,30 @@ function writeRecs(recsFile: string, recs: Recommendation[]) {
   const dir = mkdtempSync(join(tmpdir(), 'recommender-notify-tv-'));
   const domain = makeDomain('tv', dir, true);
   writeRecs(domain.config.recsOut, [rec(42001, 'Gamma')]);
-  const sent: CapturedPush[] = [];
-  await runRecsNotify(fakeCtx(), domain, { push: capturePush(sent), now: NOW });
+  const sent: Announcement[] = [];
+  await runRecsNotify(announcingContext(sent), domain, { now: NOW });
 
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0], { title: 'TV: 1 pick(s)', body: 'Gamma', job: 'tv', tags: 'tv-tag' }, 'digest matches the tv-like domain\'s exact wiring (golden)');
+  assert.deepEqual(sent[0], { title: 'TV: 1 pick(s)', body: 'Gamma', tags: 'tv-tag' }, 'digest matches the tv-like domain\'s exact wiring (golden)');
   const row = getWorkItem(domain.recsJob, '42001');
   const detail = JSON.parse(row?.detail ?? '{}');
   assert.equal(detail.tmdbUrl, 'https://example.test/tv/42001', 'tv-like domain\'s extraNotifyDetail is merged into the ledger detail');
   console.log('  ✓ golden-file: tv-like domain notify wires extraNotifyDetail into the ledger without affecting the movie-like domain');
 }
 
-// ── a failed push throws BEFORE marking the ledger or writing history (B11, T527) ──
+// ── an announcement that cannot be saved throws BEFORE marking the ledger or writing history (B11, T527) ──
 {
   const dir = mkdtempSync(join(tmpdir(), 'recommender-notify-fail-'));
   const domain = makeDomain('fail', dir);
   writeRecs(domain.config.recsOut, [rec(43001, 'Delta')]);
-  const failingPush = (async () => ({ ok: false, error: 'boom' })) as any;
   await assert.rejects(
-    () => runRecsNotify(fakeCtx(), domain, { push: failingPush, now: NOW }),
-    /digest push failed \(boom\)/,
-    'a failed push throws with the domain-agnostic unified message',
+    () => runRecsNotify(announcingContext([], { fails: true }), domain, { now: NOW }),
+    /could not save the announcement/,
+    'the failure reaches the run',
   );
-  assert.equal(isWorkItemDone(domain.recsJob, '43001', 1), false, 'not marked notified after a failed push');
-  assert.ok(!existsSync(domain.config.recsHistoryOut), 'history file not written after a failed push');
-  console.log('  ✓ a failed digest push throws before marking the ledger or writing history — retried next run');
+  assert.equal(isWorkItemDone(domain.recsJob, '43001', 1), false, 'not marked notified when the announcement was not saved');
+  assert.ok(!existsSync(domain.config.recsHistoryOut), 'history file not written when the announcement was not saved');
+  console.log('  ✓ an announcement that cannot be saved marks nothing and writes no history');
 }
 
 console.log('  ✓ shared recommender notify golden-file tests passed');

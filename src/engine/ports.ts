@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { readJsonFile } from './fsjson.js';
 import { buildDag } from './dag.js';
 import type { Gate } from './dag.js';
-import type { ArtifactShape, ExpectationResult, GateResult, JobContext, JobDefinition, WorkflowDefinition } from './types.js';
+import type { AnnouncingContext, ArtifactShape, ExpectationResult, GateResult, JobContext, JobDefinition, WorkflowDefinition } from './types.js';
 
 // ───────────────────────────── display rows ─────────────────────────────
 
@@ -335,7 +335,7 @@ type ValueOfOutput<P> = P extends OutputPort<infer T> ? T : never;
  * progress, the run-limit helpers), plus its run identity and its ports.
  */
 export interface StageContext<I extends PortMap<InputPort<any>> = PortMap<InputPort>, O extends PortMap<OutputPort<any>> = PortMap<OutputPort>>
-  extends JobContext {
+  extends AnnouncingContext {
   run: RunIdentity;
   /** The single producer of a non-fan-in input. */
   input<K extends keyof I & string>(port: K): InputHandle<ValueOfInput<I[K]>>;

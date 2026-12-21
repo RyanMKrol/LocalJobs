@@ -1,5 +1,5 @@
 // Notify-stage tests — dedup + digest + ignore-to-suppress against the work_items
-// ledger. Hermetic: NO live push (an injected capture fn), synthetic franchise-gaps
+// ledger. Hermetic: what is announced is captured, synthetic franchise-gaps
 // file, scratch DB (npm test points LOCALJOBS_DB at /tmp). Covers: first run = one
 // digest of the whole backlog; an already-notified gap is NOT re-notified; a freshly
 // detected gap aggregates into a new single digest; an owner-IGNORED gap is excluded
@@ -9,31 +9,21 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getWorkItem, ignoreSurfacedItem, isWorkItemDone } from '../../../db/store.js';
-import type { JobContext } from '../../../core/types.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
+import type { Announcement } from '../../../engine/index.js';
 import type { FranchiseGap, FranchiseGapsFile } from '../../movies/types.js';
 import { NOTIFY_JOB, buildDigest, gapKey, runNotify } from './notify.js';
 
-function fakeCtx(): JobContext {
-  return { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
-}
-
-interface CapturedPush { title: string; body: string }
-function capturePush(sent: CapturedPush[]) {
-  return (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
-}
 
 // ── buildDigest aggregates count + caps the body ──
 const gap = (tmdbId: number, title: string, collectionName = 'Coll'): FranchiseGap =>
   ({ collectionId: 1, collectionName, tmdbId, title, year: 2020, tmdbRating: 6 });
 const digest = buildDigest([gap(1, 'A'), gap(2, 'B')]);
 assert.equal(digest.count, 2);
-assert.match(digest.title, /2 franchise gaps detected/);
-assert.match(digest.body, /A/);
-assert.match(digest.body, /B/);
-assert.equal(buildDigest([gap(3, 'Solo')]).title, '🎬 1 franchise gap detected', 'singular');
+assert.match(digest.title, /2 new films missing/);
+assert.equal(digest.body, 'Coll: A (2020), B (2020)', 'films are grouped by the collection they are missing from');
+assert.equal(buildDigest([gap(1, 'A', 'One'), gap(2, 'B', 'Two'), gap(3, 'C', 'One')]).body, 'One: A (2020), C (2020)\nTwo: B (2020)');
+assert.equal(buildDigest([gap(3, 'Solo')]).title, '🎬 1 new film missing from your collections', 'singular');
 console.log('  ✓ buildDigest aggregates and pluralises');
 
 // Distinct tmdbIds so this test is independent of any other ledger rows.
@@ -64,11 +54,11 @@ const backlog: FranchiseGap[] = [
 
 // Run 1 — first run sends ONE digest of the whole backlog and marks the ledger.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   writeGaps(backlog);
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, gapsFile, reportDir });
+  await runNotify(announcingContext(sent), { now: NOW, gapsFile, reportDir });
   assert.equal(sent.length, 1, 'first run sends exactly ONE digest');
-  assert.match(sent[0].title, /2 franchise gaps detected/);
+  assert.match(sent[0].title, /2 new films missing/);
   assert.match(sent[0].body, /Saw X/);
   assert.match(sent[0].body, /Toy Story 5/);
   assert.ok(isWorkItemDone(NOTIFY_JOB, gapKey(SAW_X), 1));
@@ -94,20 +84,20 @@ const backlog: FranchiseGap[] = [
 
 // Run 2 — same backlog, nothing new → NO push.
 {
-  const sent: CapturedPush[] = [];
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, gapsFile, reportDir });
+  const sent: Announcement[] = [];
+  await runNotify(announcingContext(sent), { now: NOW, gapsFile, reportDir });
   assert.equal(sent.length, 0, 'a re-run with no new gaps sends nothing (dedup)');
   console.log('  ✓ re-run with nothing new sends no push (dedup)');
 }
 
 // Run 3 — a NEW gap appears; only it is notified, in one digest.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   const grown = [...backlog, { collectionId: 9, collectionName: 'Jurassic Park Collection', tmdbId: 9990013, title: 'Jurassic World Rebirth', year: 2025, tmdbRating: 6.8 }];
   writeGaps(grown);
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, gapsFile, reportDir });
+  await runNotify(announcingContext(sent), { now: NOW, gapsFile, reportDir });
   assert.equal(sent.length, 1, 'one digest for the new gap');
-  assert.match(sent[0].title, /1 franchise gap detected/);
+  assert.match(sent[0].title, /1 new film missing/);
   assert.match(sent[0].body, /Jurassic World Rebirth/);
   assert.doesNotMatch(sent[0].body, /Saw X/, 'already-notified Saw X is not repeated');
   console.log('  ✓ a newly-detected gap notifies once, not the already-known ones');
@@ -116,7 +106,7 @@ const backlog: FranchiseGap[] = [
 // Run 4 — ignore-to-suppress. A NEW gap is added then the owner IGNORES it BEFORE
 // it's notified: it must be excluded from BOTH the digest AND the report.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   const withIgnored = [
     ...backlog,
     { collectionId: 9, collectionName: 'Jurassic Park Collection', tmdbId: 9990013, title: 'Jurassic World Rebirth', year: 2025, tmdbRating: 6.8 },
@@ -127,7 +117,7 @@ const backlog: FranchiseGap[] = [
   ignoreSurfacedItem(NOTIFY_JOB, gapKey(IGNORED));
   assert.ok(isWorkItemDone(NOTIFY_JOB, gapKey(IGNORED), 1), 'ignored gap counts as done');
 
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, gapsFile, reportDir });
+  await runNotify(announcingContext(sent), { now: NOW, gapsFile, reportDir });
   assert.equal(sent.length, 0, 'the only candidate was ignored → no push');
   const md = readFileSync(reportPath, 'utf8');
   assert.doesNotMatch(md, /Ghostbusters/, 'ignored gap is excluded from the report');
@@ -137,16 +127,16 @@ const backlog: FranchiseGap[] = [
 
 // Run 5 — ignoring an ALREADY-notified gap also removes it from future reports.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   ignoreSurfacedItem(NOTIFY_JOB, gapKey(SAW_X)); // was notified in run 1
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, gapsFile, reportDir });
+  await runNotify(announcingContext(sent), { now: NOW, gapsFile, reportDir });
   assert.equal(sent.length, 0);
   const md = readFileSync(reportPath, 'utf8');
   assert.doesNotMatch(md, /Saw X/, 'a previously-notified gap, once ignored, leaves the report');
   console.log('  ✓ ignoring a previously-notified gap removes it from the report');
 }
 
-// Run F1 — a FAILED digest push must not poison the ledger: `runNotify` throws,
+// Run F1 — an announcement that cannot be saved must not poison the ledger: `runNotify` throws,
 // no ledger row is written for the new gap, so the next run retries fresh.
 {
   const FAIL_GAP = 9990099;
@@ -158,20 +148,17 @@ const backlog: FranchiseGap[] = [
     gaps: [{ collectionId: 99, collectionName: 'Fail Collection', tmdbId: FAIL_GAP, title: 'Fail Film', year: 2022, tmdbRating: 6 }],
   } as FranchiseGapsFile));
 
-  const failingPush = (async () => ({ ok: false, error: 'network down' })) as unknown as typeof import('../../../core/notifier.js').push;
-
   await assert.rejects(
-    () => runNotify(fakeCtx(), {
-      push: failingPush,
+    () => runNotify(announcingContext([], { fails: true }), {
       now: NOW,
       gapsFile: failGapsFile,
       reportDir: failReportDir,
     }),
-    'runNotify throws when the digest push fails',
+    'runNotify throws',
   );
-  assert.ok(!isWorkItemDone(NOTIFY_JOB, gapKey(FAIL_GAP), 1), 'gap NOT marked notified after a failed push');
-  assert.ok(existsSync(join(failReportDir, 'franchise-gaps.md')), 'report is still written even when the push fails');
-  console.log('  ✓ a failed digest push throws and leaves the ledger untouched (retry next run)');
+  assert.ok(!isWorkItemDone(NOTIFY_JOB, gapKey(FAIL_GAP), 1), 'gap NOT marked notified when the announcement was not saved');
+  assert.ok(existsSync(join(failReportDir, 'franchise-gaps.md')), 'report is still written all the same');
+  console.log('  ✓ an announcement that cannot be saved leaves the ledger untouched');
 }
 
 console.log('  ✓ missing-movies notify dedup/digest/ignore tests passed');

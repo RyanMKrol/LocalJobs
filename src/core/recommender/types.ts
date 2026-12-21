@@ -171,8 +171,7 @@ export interface RecommenderDomain<M, P> {
   tmdbUrl(tmdbId: number): string;
   /** Digest title/body builder (emoji, noun, and name-cap all differ per domain). */
   buildDigest(recs: Recommendation[]): { count: number; title: string; body: string };
-  /** notifier `job` tag + `tags` (ntfy icon) for the digest push call. */
-  pushJob: string;
+  /** ntfy tags (the icon) for the digest. */
   pushTags: string;
   /** Markdown report filename (under reportDir) + heading + empty-state line. */
   reportFilename: string;

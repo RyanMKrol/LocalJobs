@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import { writeJsonFile } from '../fsjson.js';
 import { outputLocation } from '../ports.js';
 import type { ArtifactMeta, InputHandle, IoItem, OutputHandle, StageContext } from '../ports.js';
-import type { GateResult, JobDefinition, LogLevel } from '../types.js';
+import type { Announcement, GateResult, JobDefinition, LogLevel } from '../types.js';
 
 /** One input given to a test context: a location to read from, or the value itself. */
 export type TestInput = { location: string; from?: string } | { value: unknown; from?: string };
@@ -28,6 +28,8 @@ export interface TestContext {
   /** What the stage reported via `input.used()`, by input port. */
   used: Record<string, IoItem[]>;
   logs: { level: LogLevel; message: string }[];
+  /** What the stage announced, in order. */
+  announced: Announcement[];
 }
 
 /**
@@ -46,6 +48,7 @@ export function makeTestContext(
   const outputs: Record<string, TestOutputRecord> = {};
   const used: Record<string, IoItem[]> = {};
   const logs: { level: LogLevel; message: string }[] = [];
+  const announced: Announcement[] = [];
   const roots = opts.selectedRoots ?? null;
 
   const handles = (port: string): InputHandle[] => {
@@ -103,7 +106,8 @@ export function makeTestContext(
     input: (port: string) => handles(port)[0],
     inputs: (port: string) => handles(port),
     output,
+    announce: (m: Announcement, record?: () => void) => { record?.(); announced.push(m); },
   } as unknown as StageContext;
 
-  return { ctx, outputs, used, logs };
+  return { ctx, outputs, used, logs, announced };
 }

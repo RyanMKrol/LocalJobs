@@ -66,6 +66,23 @@ if (name.startsWith('softstop')) {
     done({ type: 'result', status: 'failed', error: 'fixture DB write failed: ' + e.message }, 1);
   }
 }
+// 'itemfail' models a stage that swallows an item error: one item done, one failed,
+// and SUCCESS reported anyway.
+else if (name.startsWith('itemfail')) {
+  try {
+    const Database = require(${JSON.stringify(BS3)});
+    const db = new Database(${JSON.stringify(config.dbPath)});
+    const wfRun = process.env.LOCALJOBS_WORKFLOW_RUN_ID;
+    for (const [key, status] of [['good', 'success'], ['bad', 'failed']]) {
+      db.prepare("INSERT INTO work_items (job_name, item_key, status, attempts, root_key) VALUES (?, ?, ?, 1, ?) ON CONFLICT(job_name, item_key) DO UPDATE SET status=excluded.status").run(name, key, status, key);
+      if (wfRun) db.prepare('INSERT OR IGNORE INTO work_item_runs (workflow_run_id, job_name, item_key, root_key) VALUES (?, ?, ?, ?)').run(wfRun, name, key, key);
+    }
+    db.close();
+    done({ type: 'result', status: 'success' }, 0);
+  } catch (e) {
+    done({ type: 'result', status: 'failed', error: 'fixture DB write failed: ' + e.message }, 1);
+  }
+}
 else if (name.startsWith('timeout')) setTimeout(() => {}, 60000); // hang until killed
 else if (name.startsWith('fail')) done({ type: 'result', status: 'failed', error: 'planned failure' }, 1);
 else if (name.startsWith('slow')) setTimeout(() => done({ type: 'result', status: 'success' }, 0), ${SLOW_MS});
@@ -82,7 +99,7 @@ config.runJobScript = fakePath;
 config.ntfyTopic = ''; // never POST to ntfy during tests
 
 // Member jobs must be discoverable (getJobDefinition) AND exist in the jobs table (FK).
-const members = ['pp-a', 'pp-b', 'fail-pp-a', 'pp-dep', 'rus-a', 'ru-a', 'ru-b', 'ru-c', 'ru-d', 'timeout-cancel-pp', 'pp-after-cancel', 'timeout-guard-a', 'timeout-guard-b', 'timeout-starting', 'slow-a', 'slow-b', 'slow-c', 'slow-d'];
+const members = ['pp-a', 'pp-b', 'fail-pp-a', 'pp-dep', 'rus-a', 'ru-a', 'ru-b', 'ru-c', 'ru-d', 'timeout-cancel-pp', 'pp-after-cancel', 'timeout-guard-a', 'timeout-guard-b', 'timeout-starting', 'slow-a', 'slow-b', 'slow-c', 'slow-d', 'itemfail-stage'];
 const pushed: JobDefinition[] = [];
 for (const name of members) {
   const d: JobDefinition = { name, run: async () => {} };
@@ -582,15 +599,40 @@ try {
   // T189: the engine hands the host exactly ONE notification per workflow run, when
   // the run settles. There are no per-stage notifications. (What the host does with
   // it, the push itself, is the notifier's concern and is tested there.)
-  await test('T189: the host is notified once per run, at the end, with the final status', async () => {
-    const def: WorkflowDefinition = {
-      name: 't189-notify',
-      jobs: [{ job: 'pp-a' }, { job: 'pp-b', dependsOn: ['pp-a'] }],
-    };
+  // It hands over every settled run: whether one is worth a push is the host's
+  // decision (src/core/run-notifications.ts).
+  const notifiedBy = async (def: WorkflowDefinition) => {
     syncWorkflow(def);
     const before = notifications.length;
     const { workflowRunId } = await runWorkflow(def, 'manual');
-    assert.deepEqual(notifications.slice(before), [{ workflow: 't189-notify', workflowRunId, status: 'success' }]);
+    return {
+      workflowRunId,
+      status: getWorkflowRun(workflowRunId!)?.status,
+      sent: notifications.slice(before),
+      log: getWorkflowLogs(workflowRunId!).map((l) => l.message).join('\n'),
+    };
+  };
+
+  await test('T189: a partial run notifies the host once, at the end, with the final status', async () => {
+    const r = await notifiedBy({ name: 't189-notify', jobs: [{ job: 'pp-a' }, { job: 'fail-pp-a', dependsOn: ['pp-a'] }] });
+    assert.deepEqual(r.sent, [{ workflow: 't189-notify', workflowRunId: r.workflowRunId, status: 'partial' }]);
+  });
+
+  await test('a failed run notifies the host', async () => {
+    const r = await notifiedBy({ name: 'notify-failed-wf', jobs: [{ job: 'fail-pp-a' }] });
+    assert.deepEqual(r.sent, [{ workflow: 'notify-failed-wf', workflowRunId: r.workflowRunId, status: 'failed' }]);
+  });
+
+  await test('a successful run is handed over too, as a success', async () => {
+    const r = await notifiedBy({ name: 'notify-success-wf', jobs: [{ job: 'pp-a' }] });
+    assert.deepEqual(r.sent, [{ workflow: 'notify-success-wf', workflowRunId: r.workflowRunId, status: 'success' }]);
+  });
+
+  await test('an item that failed inside a stage that reported success makes the run partial', async () => {
+    const r = await notifiedBy({ name: 'itemfail-wf', jobs: [{ job: 'itemfail-stage' }] });
+    assert.equal(r.status, 'partial');
+    assert.equal(r.sent.length, 1);
+    assert.match(r.log, /1 item\(s\) failed/);
   });
 
   // T285: notifyEnabled=false (either via manifest default or a user override)
@@ -598,7 +640,7 @@ try {
   await test('T285: notify_enabled=0 skips the notification but logs the skip', async () => {
     const def: WorkflowDefinition = {
       name: 't285-notify-off',
-      jobs: [{ job: 'pp-a' }],
+      jobs: [{ job: 'fail-pp-a' }], // a failure, so only the toggle can be what silences it
       notifyEnabled: false,
     };
     syncWorkflow(def);
@@ -715,8 +757,10 @@ try {
       jobs: [{ job: 'stall-root' }, { job: 'softstop-terminal', dependsOn: ['stall-root'] }],
     };
     syncWorkflow(def);
+    const notifiedBefore = notifications.length;
     const { workflowRunId } = await runWorkflow(def, 'manual');
     assert.ok(workflowRunId);
+    assert.deepEqual(notifications.slice(notifiedBefore).map((n) => n.status), ['partial'], 'a stall needs the owner, so it notifies');
     assert.equal(
       getWorkflowRun(workflowRunId!)?.status, 'partial',
       'a stalled stage downgrades the run to partial even though every member returned success',

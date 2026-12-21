@@ -1771,10 +1771,10 @@ await test('isWithin: nesting yes; siblings / traversal / absolute escapes no', 
       progress: () => {},
       selectedRoots: () => null,
       rootAllowed: () => true,
+      announce: (m: { title: string }, record?: () => void) => { record?.(); pushed.push(m.title); },
     } as unknown as Parameters<typeof runNotify>[0];
 
     await runNotify(ctx, {
-      push: async (title: string, body: string) => { pushed.push(title); return { ok: true }; },
       now: new Date('2026-06-25T00:00:00Z'),
       missingFile,
     });

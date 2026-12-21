@@ -13,8 +13,8 @@ export default defineStage({
     'subtitles inside their own folder, one atomic rename at a time. It is the whole season or nothing: if one ' +
     'rename fails, the ones before it are reversed. No bytes are copied, nothing is overwritten and nothing is ' +
     'deleted. It then asks Plex to rescan the folder and waits until Plex shows the new numbers. A season left ' +
-    'half done by a crash is put back before anything else. At the end it writes a report and sends one push ' +
-    'about what it corrected and what newly needs a person. Undo with scripts/plex-episode-check-undo.ts.',
+    'half done by a crash is put back before anything else. At the end it writes a report and announces, once, ' +
+    'what it corrected and what newly needs a person. Undo with scripts/plex-episode-check-undo.ts.',
   timeoutMs: 2 * 3_600_000,
   maxRetries: 1,
   inputs: { seasons: { artifact: doubtfulSeasons } },

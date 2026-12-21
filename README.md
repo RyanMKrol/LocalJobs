@@ -56,11 +56,13 @@ with a rate limit and a monthly spend cap. Every job that calls one goes through
 the same meter, so caps hold no matter how many jobs run at once, and a job that
 hits the ceiling stops politely instead of burning through your budget.
 
-**Failures find you.** Runs that fail, time out, or leave items stuck send a push
-notification to your phone, and it carries the numbers: how many items were done,
-failed, left unattempted, and how many are stuck. A run that stopped early without
-finishing a single item is reported as a warning rather than a success, so a job
-quietly achieving nothing every night cannot hide behind a green tick.
+**Failures find you, and nothing else does.** A run that fails or leaves items failed
+sends one push notification to your phone saying what broke, with the item counts. A
+problem that comes back every night is pushed the first time and then once a week until it
+is fixed. A run that stopped early without finishing a single item counts as a problem too,
+so a job quietly achieving nothing every night cannot hide behind a green tick. A run that
+worked is silent unless it found something new for you, such as this month's film
+recommendations, and then the notification contains them.
 
 **Nothing runs twice by accident.** A workflow can only have one run in flight. Ask
 for a second and you get told, rather than quietly getting two.

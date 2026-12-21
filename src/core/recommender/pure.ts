@@ -182,3 +182,15 @@ export function buildOwnedSet(items: { tmdbId: number | null }[]): Set<number> {
   for (const it of items) if (it.tmdbId != null) s.add(it.tmdbId);
   return s;
 }
+
+/** Longest reason shown in a push; the report has it in full. */
+const REASON_CHARS = 140;
+
+/** The body of a recommendations push: one title per line, with its year and why it was picked. */
+export function digestLines(recs: Recommendation[]): string {
+  return recs.map((r) => {
+    const why = r.reason.replace(/\s+/g, ' ').trim();
+    const short = why.length <= REASON_CHARS ? why : `${why.slice(0, REASON_CHARS).replace(/\s+\S*$/, '')}…`;
+    return `${r.title}${r.year ? ` (${r.year})` : ''}${short ? `: ${short}` : ''}`;
+  }).join('\n');
+}

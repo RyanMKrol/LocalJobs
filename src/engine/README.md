@@ -84,6 +84,10 @@ application connects itself at startup:
 configureEngine({ getJob, notify });
 ```
 
+`notify` is called once for every run that ends, unless the workflow is muted. The
+application decides what is worth sending. A stage that has news calls
+`ctx.announce({ title, body })`, which only saves the message.
+
 `boundary.test.ts` fails if any file in this directory imports from outside it,
 apart from the database layer and process config.
 

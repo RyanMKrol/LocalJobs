@@ -10,6 +10,7 @@ import { dirname } from 'node:path';
 import {
   fromStoredPath,
   previousArtifactSha,
+  queueNotification,
   recordRunArtifact,
   resolvedInputsForStage,
   setRunInputUsed,
@@ -21,7 +22,7 @@ import { dirStats, sha256File, sha256Text } from './hash.js';
 import { outputLocation } from './ports.js';
 import type { ArtifactMeta, ArtifactType, InputHandle, IoItem, OutputHandle, OutputPort, RunIdentity, StageContext } from './ports.js';
 import { PORTS_MIN_PROTOCOL } from './protocol.js';
-import type { GateResult, JobContext, JobDefinition } from './types.js';
+import type { Announcement, GateResult, JobContext, JobDefinition } from './types.js';
 
 /** How many of an artifact's items are stored with its record as a sample. */
 const SUMMARY_SAMPLE = 50;
@@ -307,6 +308,14 @@ export function createStageRuntime(
     },
     inputs: (port: string) => handlesFor(port),
     output: (port: string) => outputHandle(port),
+    announce: (m: Announcement, record?: () => void) => {
+      if (!m.title.trim() || !m.body.trim()) throw new Error(`stage "${def.name}" announced a message with no title or no body`);
+      queueNotification({
+        workflowRunId: identity.workflowRunId, workflowName: identity.workflowName, jobName: def.name, kind: 'news',
+        title: m.title, body: m.body, priority: m.priority, tags: m.tags,
+      }, record);
+      base.log(`Announced, to be sent when the run ends: ${m.title}`);
+    },
   } as StageContext;
 
   return {

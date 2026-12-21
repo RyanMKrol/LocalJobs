@@ -12,15 +12,16 @@ export interface EngineHost {
   /** Look a job up by name. The engine never enumerates jobs; it only asks for the ones a workflow names. */
   getJob(name: string): JobDefinition | undefined;
   /**
-   * Called once when a workflow run settles and notifications are enabled for
-   * that workflow. `log` writes to the run's framework log (so "notification
-   * sent / failed" is recorded with the run). Optional: a host with nothing to
-   * notify (a test) leaves it out.
+   * Called once when a workflow run settles, whatever its status, unless the
+   * workflow's notifications are switched off. The host decides whether the run is
+   * worth telling anyone about, and sends what its stages announced. `log` writes to
+   * the run's framework log, so that decision is recorded with the run. Optional: a
+   * host with nothing to notify (a test) leaves it out.
    */
   notify?(event: {
     workflow: WorkflowDefinition;
     workflowRunId: string;
-    status: WorkflowRunStatus;
+    status: WorkflowRunStatus | 'skipped';
     log: (message: string, level?: LogLevel) => void;
   }): Promise<void>;
 }

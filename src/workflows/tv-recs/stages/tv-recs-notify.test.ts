@@ -1,5 +1,5 @@
 // tv-recs-notify tests — dedup + digest + ignore-to-suppress against the work_items
-// ledger. Hermetic: NO live push (an injected capture fn), synthetic recommendations
+// ledger. Hermetic: what is announced is captured, synthetic recommendations
 // file, scratch DB (npm test points LOCALJOBS_DB at /tmp). Covers: first run = one
 // digest of the whole backlog; an already-notified rec is NOT re-notified; a freshly
 // detected rec aggregates into a new single digest; an owner-IGNORED rec is excluded
@@ -10,22 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ignoreSurfacedItem, isWorkItemDone } from '../../../db/store.js';
 import { db } from '../../../db/index.js';
-import type { JobContext } from '../../../core/types.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
+import type { Announcement } from '../../../engine/index.js';
 import { RECS_JOB, recKey } from '../recs.js';
 import { buildDigest, runTvRecsNotify } from './tv-recs-notify.js';
 import type { Recommendation, RecommendationsFile, RecsHistoryFile } from '../types.js';
 
-function fakeCtx(): JobContext {
-  return { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
-}
-
-interface CapturedPush { title: string; body: string }
-function capturePush(sent: CapturedPush[]) {
-  return (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
-}
 
 const rec = (id: number, title: string, genre = 'Drama'): Recommendation =>
   ({ tmdbId: id, title, year: 2010, reason: `watch ${title}`, lens: 'world-cinema', genre, tmdbRating: 8.0 });
@@ -35,8 +25,7 @@ const rec = (id: number, title: string, genre = 'Drama'): Recommendation =>
   const d = buildDigest([rec(1, 'Show A'), rec(2, 'Show B')]);
   assert.equal(d.count, 2);
   assert.match(d.title, /2 TV show recommendations/);
-  assert.match(d.body, /Show A/);
-  assert.match(d.body, /Show B/);
+  assert.equal(d.body, 'Show A (2010): watch Show A\nShow B (2010): watch Show B', 'one show per line, with its year and why');
   assert.equal(buildDigest([rec(3, 'Solo')]).title, '📺 1 TV show recommendation', 'singular');
   console.log('  ✓ buildDigest aggregates and pluralises');
 }
@@ -66,9 +55,9 @@ const backlog: Recommendation[] = [
 
 // Run 1 — first run sends ONE digest of the whole backlog and marks the ledger.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   writeRecs(backlog);
-  await runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile, historyFile, reportDir });
+  await runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile, historyFile, reportDir });
   assert.equal(sent.length, 1, 'first run sends exactly ONE digest');
   assert.match(sent[0].title, /2 TV show recommendations/);
   assert.match(sent[0].body, /Severance/);
@@ -124,9 +113,9 @@ const backlog: Recommendation[] = [
     recommendations: [rec(REC_LEGACY, 'Brand New Show', 'Drama')],
   };
   writeFileSync(legacyRecsFile, JSON.stringify(legacyFile));
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   await assert.doesNotReject(
-    runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile: legacyRecsFile, historyFile: legacyHistoryFile, reportDir: legacyDir }),
+    runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile: legacyRecsFile, historyFile: legacyHistoryFile, reportDir: legacyDir }),
     'a legacy {title,year}-only history file loads without error',
   );
   const legacyHist = JSON.parse(readFileSync(legacyHistoryFile, 'utf8')) as RecsHistoryFile;
@@ -146,18 +135,18 @@ const backlog: Recommendation[] = [
 
 // Run 2 — same backlog, nothing new → NO push.
 {
-  const sent: CapturedPush[] = [];
-  await runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile, historyFile, reportDir });
+  const sent: Announcement[] = [];
+  await runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile, historyFile, reportDir });
   assert.equal(sent.length, 0, 're-run with no new recs sends nothing (dedup)');
   console.log('  ✓ re-run with nothing new sends no push (dedup)');
 }
 
 // Run 3 — a NEW rec appears; only it is notified, in one digest.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   const grown = [...backlog, rec(REC_C, 'The Bear', 'Comedy')];
   writeRecs(grown);
-  await runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile, historyFile, reportDir });
+  await runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile, historyFile, reportDir });
   assert.equal(sent.length, 1, 'one digest for the new rec');
   assert.match(sent[0].title, /1 TV show recommendation/);
   assert.match(sent[0].body, /The Bear/);
@@ -169,12 +158,12 @@ const backlog: Recommendation[] = [
 // Run 4 — ignore-to-suppress: a new rec is IGNORED before notify → excluded from
 // BOTH the digest AND the report.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   const withIgnored = [...backlog, rec(REC_IGN, 'The Ignored Show', 'Drama')];
   writeRecs(withIgnored);
   ignoreSurfacedItem(RECS_JOB, recKey(REC_IGN));
   assert.ok(isWorkItemDone(RECS_JOB, recKey(REC_IGN), 1), 'ignored rec counts as done');
-  await runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile, historyFile, reportDir });
+  await runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile, historyFile, reportDir });
   assert.equal(sent.length, 0, 'the only new candidate was ignored → no push');
   const md = readFileSync(reportPath, 'utf8');
   assert.doesNotMatch(md, /The Ignored Show/, 'ignored rec excluded from report');
@@ -183,33 +172,31 @@ const backlog: Recommendation[] = [
 
 // Run 5 — ignoring an ALREADY-notified rec also removes it from future reports.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   ignoreSurfacedItem(RECS_JOB, recKey(REC_A)); // was notified in run 1
-  await runTvRecsNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile, historyFile, reportDir });
+  await runTvRecsNotify(announcingContext(sent), { now: NOW, recsFile, historyFile, reportDir });
   assert.equal(sent.length, 0);
   const md = readFileSync(reportPath, 'utf8');
   assert.doesNotMatch(md, /Severance/, 'a previously-notified rec, once ignored, leaves the report');
   console.log('  ✓ ignoring a previously-notified rec removes it from the report');
 }
 
-// Run 6 — a FAILED digest push must throw BEFORE marking the ledger or appending
-// history, so a later run re-sends instead of silently losing the recs.
+// Run 6 — an announcement that cannot be saved must throw BEFORE marking the ledger or appending
+// history, so a later run announces them instead of silently losing the recs.
 {
   const REC_FAIL = 8880005;
-  const failingPush = (async () => ({ ok: false, error: 'ntfy unreachable' })) as unknown as
-    typeof import('../../../core/notifier.js').push;
   const grown = [...backlog, rec(REC_FAIL, 'Failed Push Show', 'Comedy')];
   writeRecs(grown);
   const historyBefore = readFileSync(historyFile, 'utf8');
   await assert.rejects(
-    runTvRecsNotify(fakeCtx(), { push: failingPush, now: NOW, recsFile, historyFile, reportDir }),
-    /digest push failed \(ntfy unreachable\)/,
-    'a failed digest push throws',
+    runTvRecsNotify(announcingContext([], { fails: true }), { now: NOW, recsFile, historyFile, reportDir }),
+    /could not save the announcement/,
+    'the failure reaches the run',
   );
-  assert.equal(isWorkItemDone(RECS_JOB, recKey(REC_FAIL), 1), false, 'unnotified rec NOT marked done after a failed push');
+  assert.equal(isWorkItemDone(RECS_JOB, recKey(REC_FAIL), 1), false, 'unnotified rec NOT marked done when the announcement was not saved');
   const historyAfter = readFileSync(historyFile, 'utf8');
-  assert.equal(historyAfter, historyBefore, 'recs-history.json unchanged after a failed push');
-  console.log('  ✓ a failed digest push throws before marking the ledger or appending history');
+  assert.equal(historyAfter, historyBefore, 'recs-history.json unchanged when the announcement was not saved');
+  console.log('  ✓ an announcement that cannot be saved marks nothing and appends no history');
 }
 
 console.log('  ✓ tv-recs-notify dedup/digest/ignore tests passed');

@@ -332,3 +332,33 @@ CREATE TABLE IF NOT EXISTS spotify_plays (
   duration_ms        INTEGER NOT NULL,
   PRIMARY KEY (played_at, track_id)
 );
+
+-- ─────────────────── Notifications ───────────────────
+-- What a workflow run wants to tell the owner, saved before it is sent, so a push
+-- that cannot go out is sent later instead of lost. `news` rows are written by a
+-- stage (ctx.announce), in the same transaction as the ledger rows that say "told";
+-- `problem` rows by the daemon when a run ends badly. All the unsent rows of one run
+-- go out as ONE push. Rules: src/core/run-notifications.ts.
+CREATE TABLE IF NOT EXISTS notifications (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  workflow_run_id TEXT NOT NULL,
+  workflow_name   TEXT NOT NULL,
+  job_name        TEXT,                     -- the stage that announced it; NULL for a problem
+  kind            TEXT NOT NULL,            -- news | problem
+  title           TEXT NOT NULL,
+  body            TEXT NOT NULL,
+  priority        TEXT NOT NULL DEFAULT 'default', -- default | high | urgent
+  tags            TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  sent_at         TEXT                      -- NULL = still to be sent
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_unsent ON notifications(workflow_run_id) WHERE sent_at IS NULL;
+
+-- The problem a workflow has right now, so the same one is not pushed every night.
+-- Deleted by the next full run that ends well.
+CREATE TABLE IF NOT EXISTS workflow_problems (
+  workflow_name  TEXT PRIMARY KEY,
+  parts          TEXT NOT NULL,             -- JSON array: what has been told about since it began
+  since_ms       INTEGER NOT NULL,
+  notified_at_ms INTEGER NOT NULL
+);

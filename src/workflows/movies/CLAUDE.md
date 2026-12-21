@@ -161,10 +161,10 @@ stage throws after writing `data/out/recommendations.json`, so the run fails and
 
 Reads the recommendations, removes anything the owner dismissed, and finds the films with no
 done row in the `movie-recs` ledger. It rewrites `data/out/reports/recommendations.md` (all
-current recommendations, new ones flagged) on every run. If there are new films it sends one
-push, and only after the push succeeds does it mark each film `success` in the ledger and append
-it to `recs-history.json`. A failed push throws before anything is marked, so the retry sends
-the digest again. The first run announces the whole current list. Later runs announce only what
+current recommendations, new ones flagged) on every run. If there are new films it
+announces them (`ctx.announce`), one line per film with its year and why it was picked, marks each
+one `success` in the ledger in the same transaction, and then appends it to
+`recs-history.json`. The first run announces the whole current list. Later runs announce only what
 is new. `timeoutMs` 2 minutes, `maxRetries: 3`.
 
 ## Ignore-to-suppress (owner UI)
@@ -186,7 +186,7 @@ The branch runner, the merge and the notify logic are not owned by this folder. 
 `RecommenderDomain` object. This folder keeps what is specific to movies:
 
 - `stages/branches.ts`: the 8 branches' prompt text and the `moviesDomain` object (the TMDB
-  `/search/movie` call, the TMDB movie-genre table, the digest wording, the push job and tags,
+  `/search/movie` call, the TMDB movie-genre table, the digest wording and its icon,
   the report heading and filename).
 - `recs.ts`: re-exports of the shared pure helpers (`src/core/recommender/pure.ts`), plus
   `RECS_JOB`, `directorsOwnedAtLeast` and `genreNameFromIds`.

@@ -96,11 +96,11 @@ artifact: the stages write to it as a side effect, and the report says what was 
    It asks before writing the snapshot and gives up after a few questions without an answer: an
    attempt killed after writing `latest.json` would be retried against its own snapshot, find no
    change, and lose the alert.
-4. **`plex-posters-alert`** sends one push whenever ANY poster in a looked-after library changed
+4. **`plex-posters-alert`** announces it once whenever ANY poster in a looked-after library changed
    since the previous snapshot (`PLEX_POSTER_ALERT_MIN`, default 1). It is high priority unless
    every change is an upload. It names the titles under the reason they changed, and the snapshot
    that still has the old posters, which is the PREVIOUS one: `latest.json` already holds the new
-   posters by then. When nothing changed it sends nothing.
+   posters by then. When nothing changed it says nothing.
 
 ### Why a poster changed (`ChangeReason`, decided by `classifyChange` in `lib.ts`)
 
@@ -134,14 +134,14 @@ it must not go unnoticed either. So:
   in the set with no image. The snapshot is still written. The failed titles are left out of
   the "changed" comparison, so they are reported as failures and not as posters that changed.
 - The LAST stage then fails, after recording its result, naming the titles. The run ends
-  `partial` with a warning push, every week, until the poster is fixed in Plex.
+  `partial` every week until the poster is fixed in Plex, with the usual reminder push.
 - More failures than that means Plex was unwell. The fetch stage's output fails its own check,
   the attempt fails, nothing is recorded, and the retry downloads only what is still missing.
 
 ## The ledger
 
-Only `plex-posters-alert` keeps one: a row keyed by the snapshot's timestamp, written when the
-push has gone out, so a retry of the stage cannot send it twice. The other three
+Only `plex-posters-alert` keeps one: a row keyed by the snapshot's timestamp, saved
+with the alert, so a retry of the stage cannot announce it twice. The other three
 stages keep no ledger. They are not `eachItem` loops on purpose: no title is ever "done", every
 one is looked at again each week, and what makes a poster skippable is its path, not a row.
 

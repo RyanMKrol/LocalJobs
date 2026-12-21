@@ -171,7 +171,7 @@ The repo ships 26 worked-example workflows under `src/workflows/`. Each one's fu
 | plex-poster-lock | `plex-poster-lock/` | Weekly lock of every poster not yet locked |
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
-| vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run |
+| vault-sync | `vault-sync/` | Daily copy of six workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run, and ends `partial` when a source newly failed |
 | spotify-plays | `spotify-plays/` | Hourly: adds the last 50 Spotify plays to a play log in the database, the only copy of that history |
 | artist-genres | `artist-genres/` | Weekly: an Anki card (artist, three genres) for each new artist whose album was played through at least twice in 30 days |
 | padel-alerts | `padel-alerts/` | Every five minutes: emails once per event when a watched padel session has a free place on sale |
@@ -224,8 +224,11 @@ How a run behaves, in one line each. The detail for all of these is in `src/engi
 - `repeatUntilStable` re-runs the DAG until nothing retryable is left, and stops early when a
   cycle makes no progress.
 - Every stage of every run gets a recorded outcome and reason, including stages never reached.
-- A run sends one push at the end, with item counts. A stage that had work and completed none
-  makes the run `partial`, which is sent as a warning, not a success.
+- A run sends at most one push, and only when it has something to say: news a stage announced with
+  `ctx.announce`, or what broke in a `partial` or `failed` run. The same problem is pushed again
+  only once a week. A run that worked and has no news is silent. (`src/core/CLAUDE.md`)
+- A stage that had work and completed none, or an item that failed inside a stage that said it
+  succeeded, makes the run `partial`.
 
 ## Ports: how stages hand data to each other
 
@@ -310,7 +313,7 @@ One line per path. The area docs describe each in detail.
 | `src/engine/items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | `eachItem` and `snapshotLedger`; save-then-mark; atomic JSON and file helpers; file and directory fingerprints |
 | `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trim of old per-run detail (90 days) and log lines (six weeks); fault injection |
 | `src/engine/scenarios/`, `src/engine/testing/` | Fixture workflows run end to end, and the test harness |
-| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
+| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `run-notifications.ts`, `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
 | `src/db/schema.sql`, `src/db/index.ts` | The fresh-database schema; the connection and migrations |
 | `src/db/store.ts`, `src/db/store/` | A barrel, and every query split by domain. See `src/db/CLAUDE.md` |
 | `src/api/server.ts` | The HTTP API: a `routes` table matched by `matchRoute`. See `src/api/CLAUDE.md` |
@@ -403,6 +406,8 @@ Code:
   `orphanJobNames`), a bad `after`) and throws once.
 - **No workflow-level properties on a job.** No `schedule`, `enabled`, `instructions` or run-now.
   `/jobs/[name]` is a read-only member view. You run and enable a workflow.
+- **A stage never sends a push itself.** It calls `ctx.announce` with the content, for something
+  the owner would want to read. Never announce that a run finished. (`src/workflows/CLAUDE.md`)
 - **Log verbosely** through `ctx.log` and report progress per item. That is the whole visibility
   story. (`src/workflows/CLAUDE.md`)
 - **Jobs are idempotent.** Item loops use `eachItem`, record outcomes in the ledger, and fail

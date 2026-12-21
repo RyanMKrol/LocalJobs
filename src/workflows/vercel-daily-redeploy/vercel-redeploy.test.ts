@@ -65,12 +65,15 @@ describe('runVercelRedeploy', () => {
     assert.ok(ctx.logs.some((l) => l.level === 'warn' && l.message.includes('not configured')));
   });
 
-  it('soft-skips when the checkout path does not exist on disk', async () => {
+  it('fails without deploying when the checkout path does not exist on disk', async () => {
     const ctx = fakeCtx();
     let spawnCalled = false;
     const spawnFn: SpawnFn = () => { spawnCalled = true; return makeFakeChild(); };
 
-    await runVercelRedeploy(ctx, { checkoutPath: '/definitely/not/a/real/path/xyz', spawnFn });
+    await assert.rejects(
+      () => runVercelRedeploy(ctx, { checkoutPath: '/definitely/not/a/real/path/xyz', spawnFn }),
+      /Not deployed: .*does not exist/,
+    );
 
     assert.equal(spawnCalled, false);
     assert.ok(ctx.logs.some((l) => l.level === 'warn' && l.message.includes('does not exist')));
@@ -174,7 +177,7 @@ describe('runVercelRedeploy', () => {
     assert.deepEqual(calls, ['vercel'], 'callService should be invoked once with the "vercel" service name');
   });
 
-  it('soft-skips with a warn log (not a throw) when the vercel service quota is exhausted', async () => {
+  it('fails without deploying when the vercel service quota is exhausted, so the run is not reported as a success', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'vercel-redeploy-'));
     const ctx = fakeCtx();
     let spawnCalled = false;
@@ -184,7 +187,7 @@ describe('runVercelRedeploy', () => {
       throw new QuotaExceededError('vercel', 'daily', 3, 3);
     }) as unknown as typeof callService;
 
-    await runVercelRedeploy(ctx, { checkoutPath: dir, spawnFn, callServiceFn });
+    await assert.rejects(() => runVercelRedeploy(ctx, { checkoutPath: dir, spawnFn, callServiceFn }), /Not deployed: .*quota/);
 
     assert.equal(spawnCalled, false, 'the deploy never spawns once the quota check throws');
     assert.ok(
@@ -236,7 +239,7 @@ describe('runVercelRedeploy', () => {
       const now = new Date('2026-07-19T23:00:00.000Z');
       const spawnFn: SpawnFn = () => makeFakeChild();
 
-      await runVercelRedeploy(ctx, { checkoutPath: '/definitely/not/a/real/path/xyz', spawnFn, now });
+      await assert.rejects(() => runVercelRedeploy(ctx, { checkoutPath: '/definitely/not/a/real/path/xyz', spawnFn, now }));
 
       const row = getWorkItem(JOB, dayKey(now));
       assert.ok(row, 'ledger row should exist even on a soft-skip');
@@ -255,7 +258,7 @@ describe('runVercelRedeploy', () => {
         throw new QuotaExceededError('vercel', 'daily', 3, 3);
       }) as unknown as typeof callService;
 
-      await runVercelRedeploy(ctx, { checkoutPath: dir, spawnFn, callServiceFn, now });
+      await assert.rejects(() => runVercelRedeploy(ctx, { checkoutPath: dir, spawnFn, callServiceFn, now }));
 
       const row = getWorkItem(JOB, dayKey(now));
       assert.ok(row, 'ledger row should exist even on a quota soft-skip');

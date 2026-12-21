@@ -59,7 +59,7 @@ whether it did. It does not undo when Plex is slow: the next survey looks again.
 
 ## Telling the owner
 
-One push per run, only with news: what was corrected, what would be (switched off), and what newly needs
+One message per run (`ctx.announce`), only with news: what was corrected, what would be (switched off), and what newly needs
 a person. `plex-episode-check-told` records what was announced, so "Clear output data" makes it announce
 everything again and does nothing worse. `data/out/report.md` always has the full list.
 

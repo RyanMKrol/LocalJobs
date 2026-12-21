@@ -68,6 +68,7 @@ export async function runFranchiseGaps(ctx: JobContext, opts: FranchiseGapsOpts 
 
   let tmdbCalls = 0;
   let quotaHit = false;
+  let movieFailed = 0;
 
   // ── Pass 1: discover the DISTINCT collection ids the library belongs to. ──
   ctx.log('Pass 1/2 — resolving each owned movie\'s collection (TMDB /movie/{id})…');
@@ -91,6 +92,7 @@ export async function runFranchiseGaps(ctx: JobContext, opts: FranchiseGapsOpts 
       }
       const msg = err instanceof Error ? err.message.split('\n')[0] : String(err);
       ctx.log(`  ✗ "${m.title}" (tmdb=${m.tmdbId}) — ${msg}`, 'warn');
+      movieFailed++;
     }
   }
   ctx.log(`Distinct collections discovered: ${collectionIds.size}.`);
@@ -150,6 +152,7 @@ export async function runFranchiseGaps(ctx: JobContext, opts: FranchiseGapsOpts 
   ctx.log('═══════════════ FRANCHISE-GAPS SUMMARY ═══════════════');
   ctx.log(`Owned movies with a tmdbId: ${withTmdb.length} · TMDB calls: ${tmdbCalls}.`);
   ctx.log(`Distinct collections checked: ${collectionIds.size} · franchise gaps found: ${gaps.length}.`);
+  if (movieFailed > 0) ctx.log(`Films with errors: ${movieFailed}`, 'warn');
   if (collectionFailed > 0) ctx.log(`Collections with errors: ${collectionFailed}`, 'warn');
   for (const g of gaps.slice(0, 20)) {
     ctx.log(`  • ${g.collectionName}: ${g.title}${g.year ? ` (${g.year})` : ''} — TMDB ${g.tmdbRating ?? '—'}`);
@@ -158,8 +161,9 @@ export async function runFranchiseGaps(ctx: JobContext, opts: FranchiseGapsOpts 
   ctx.log(`Wrote ${gapsFile}`);
   ctx.log('═════════════════════════════════════════════════════');
 
-  // Fail the run if any collection fetch errored (per T416 item-loop convention).
-  if (collectionFailed > 0) {
-    throw new Error(`${collectionFailed}/${collectionIds.size} collection(s) failed — see logs above`);
+  // Fail the run if any lookup errored (per T416 item-loop convention): a film that could
+  // not be looked up may belong to a collection nobody then checked.
+  if (movieFailed > 0 || collectionFailed > 0) {
+    throw new Error(`${movieFailed}/${withTmdb.length} film(s) and ${collectionFailed}/${collectionIds.size} collection(s) failed — see logs above`);
   }
 }

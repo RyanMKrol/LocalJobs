@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { config } from '../../config.js';
-import { getLogs } from '../../db/store.js';
+import { getLogs, isWorkItemDone, pendingNotifications, updateWorkflowNotifyEnabled } from '../../db/store.js';
 import { setupScenario } from '../testing/scenario.js';
 import { cancelWorkflowRun } from '../workflow-executor.js';
 import { jobs, linearWorkflow, mirrorWorkflow } from './linear.scenario.js';
@@ -22,7 +22,7 @@ async function test(name: string, fn: () => Promise<void>) {
 const s = setupScenario({ moduleUrl: new URL('./linear.scenario.ts', import.meta.url).href, jobs, workflows: [linearWorkflow, mirrorWorkflow] });
 
 try {
-  await test('data flows down the chain; every stage records its inputs and outputs; the host is notified once', async () => {
+  await test('data flows down the chain; every stage records its inputs and outputs; the settled run is handed to the host once, with nothing announced', async () => {
     const before = s.notifications.length;
     const r = await s.run(linearWorkflow);
     assert.equal(r.status, 'success', r.log);
@@ -36,6 +36,7 @@ try {
     assert.equal(r.artifact('ln-publish', 'report')?.storage, 'file', 'a file the stage wrote itself was committed by the sweep');
     assert.equal(JSON.parse(r.artifact('ln-publish', 'total')!.inline_json!), 12);
     assert.deepEqual(s.notifications.slice(before), [{ workflow: 'ln-linear', workflowRunId: r.id, status: 'success' }]);
+    assert.deepEqual(pendingNotifications(r.id), []);
     // The stage was told which run and attempt it is.
     const fetchLog = getLogs(r.stage('ln-fetch')!.id).map((l) => l.message).join('\n');
     assert.match(fetchLog, new RegExp(`run ${r.id}, attempt 1`));
@@ -52,10 +53,33 @@ try {
     assert.deepEqual(s.readJson<{ rows: number[] }>('fetched.json').rows, [1, 2, 3], 'the previous good file was not overwritten with a bad one');
   });
 
+  await test('what a stage announces is saved with its ledger row, for the host to send', async () => {
+    s.control({ 'ln-publish': 'announce' });
+    const r = await s.run(linearWorkflow);
+    assert.equal(r.status, 'success', r.log);
+    assert.deepEqual(pendingNotifications(r.id).map((n) => [n.kind, n.workflow_name, n.job_name, n.title, n.body, n.priority]),
+      [['news', 'ln-linear', 'ln-publish', 'New total', 'The sum is 12', 'high']]);
+    assert.equal(isWorkItemDone('ln-publish', '12', 1), true);
+  });
+
+  await test('a muted workflow announces nothing, and nothing is left to be sent later', async () => {
+    const before = s.notifications.length;
+    updateWorkflowNotifyEnabled('ln-linear', false);
+    const r = await s.run(linearWorkflow);
+    updateWorkflowNotifyEnabled('ln-linear', true);
+    s.control({});
+    assert.equal(r.status, 'success', r.log);
+    assert.equal(s.notifications.length, before);
+    assert.deepEqual(pendingNotifications(r.id), []);
+    assert.match(r.log, /1 announcement\(s\) dropped/);
+  });
+
   await test('a failure mid-chain is retried, then skips what follows; the next run recovers', async () => {
     s.control({ 'ln-transform': 'fail' });
+    const before = s.notifications.length;
     const r = await s.run(linearWorkflow);
     assert.equal(r.status, 'partial');
+    assert.deepEqual(s.notifications.slice(before), [{ workflow: 'ln-linear', workflowRunId: r.id, status: 'partial' }]);
     assert.deepEqual(r.attempts('ln-transform').map((a) => [a.attempt, a.status]), [[1, 'failed'], [2, 'failed']], 'maxRetries: 1 → two attempts');
     assert.equal(r.stage('ln-publish')?.status, 'skipped');
     assert.match(r.stage('ln-publish')?.error ?? '', /upstream ln-transform did not succeed \(failed\)/);

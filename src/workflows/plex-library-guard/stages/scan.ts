@@ -1,7 +1,6 @@
-import type { JobContext } from '../../../engine/index.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
 import { isWorkItemDone, markWorkItem } from '../../../db/store.js';
 import { fetchSectionMetadata } from '../../../core/plex-client.js';
-import { push } from '../../../core/notifier.js';
 import { plexLibraryGuardConfig } from '../config.js';
 import {
   buildAlertPush,
@@ -22,14 +21,9 @@ export const JOB_NAME = 'plex-library-guard-scan';
 /** The work_items key-space for the "already-alerted" ledger (keyed by the previous snapshot's generatedAt). */
 export const ALERT_JOB = 'plex-library-guard-alert';
 
-/** A push function shaped like core/notifier `push` (injectable for tests). */
-export type PushFn = typeof push;
-
 export interface ScanOpts {
   /** Override "now" (tests). Defaults to a fresh Date. */
   now?: Date;
-  /** Override the guard alert push (tests). Defaults to the real `push`. */
-  push?: PushFn;
   /**
    * Injectable low-level Plex GET (tests), standing in for the real `plexGet`,
    * still routed through `callService('plex', ...)`. Defaults to the real `plexGet`.
@@ -41,18 +35,19 @@ export interface ScanOpts {
  * Single-stage safeguard workflow: scan the Plex movie + TV library sections
  * LIVE (cacheKey: null, never the 3-hour response cache: a guard must not diff
  * a stale cached listing), build a full per-file inventory (one entry per
- * media Part), diff it against the previous run's persisted snapshot, and send
- * ONE urgent push if the total library size dropped beyond PLEX_GUARD_DROP_GB
+ * media Part), diff it against the previous run's persisted snapshot, and announce
+ * ONE urgent alert if the total library size dropped beyond PLEX_GUARD_DROP_GB
  * (default 0, any decrease) or if any previously-seen file is missing (named
  * in the push, up to 20; all of them in guard-report.json).
  *
  * The core invariant is the write ORDERING: the baseline snapshot is only
- * overwritten AFTER the alert path settles. A failed push throws before the
- * snapshot write, so the run fails with the old baseline intact and the retry
- * re-diffs and re-attempts. The already-alerted ledger (job
- * `plex-library-guard-alert`, keyed by the previous snapshot's generatedAt)
- * only exists for that retry path: it stops a crash between push and snapshot
- * write from re-pushing the same alert.
+ * overwritten AFTER the alert is saved (`ctx.announce`, which the framework then
+ * sends, and sends again if that fails). An alert that cannot be saved throws
+ * before the snapshot write, so the run fails with the old baseline intact and the
+ * retry re-diffs. The already-alerted ledger (job `plex-library-guard-alert`, keyed
+ * by the previous snapshot's generatedAt) is saved with the alert and stops a retry
+ * after a crash, or a suspect read that keeps its baseline, from announcing the
+ * same loss again.
  *
  * Two bad-read guards: (1) a 0-movie or 0-episode listing throws before any
  * write (a populated library never legitimately reads empty; missing-tv-seasons
@@ -61,10 +56,9 @@ export interface ScanOpts {
  * and throws, so a Plex misread self-heals next run while a real mass deletion
  * keeps failing loudly until the owner intervenes.
  */
-export async function runScan(ctx: JobContext, opts: ScanOpts = {}): Promise<void> {
+export async function runScan(ctx: AnnouncingContext, opts: ScanOpts = {}): Promise<void> {
   ensureDirs();
   const now = opts.now ?? new Date();
-  const pushFn = opts.push ?? push;
   const { movieSection, tvSection, snapshotOut, reportOut, dropThresholdGb } = plexLibraryGuardConfig;
 
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -121,7 +115,7 @@ export async function runScan(ctx: JobContext, opts: ScanOpts = {}): Promise<voi
     ctx.log(`  MISSING: ${f.title}${f.file ? ` (${f.file})` : ''} — ${formatBytes(f.bytes)}`, 'error');
   }
 
-  // The report is written BEFORE the alert push, so even a failed-push run
+  // The report is written BEFORE the alert, so a run that dies there still
   // leaves a full record of what was found.
   const report = buildReport(current, prev, diff, dropThresholdGb, suspect, alert !== null && !alreadyAlerted);
   writeJsonFile(reportOut, report);
@@ -132,25 +126,20 @@ export async function runScan(ctx: JobContext, opts: ScanOpts = {}): Promise<voi
   } else if (alreadyAlerted) {
     ctx.log(`Alert warranted, but this baseline (${prev.generatedAt}) was already alerted — skipping re-send.`);
   } else {
-    ctx.log(`Sending guard alert: ${alert.title}`);
-    const res = await pushFn(alert.title, alert.body, { priority: 'urgent', tags: 'rotating_light,warning', job: JOB_NAME });
-    if (!res.ok) {
-      ctx.log(`Alert push FAILED (${res.error ?? 'unknown error'}) — failing the run WITHOUT overwriting the baseline, so the retry re-diffs and re-alerts.`, 'error');
-      throw new Error(`Guard alert push failed — ${res.error ?? 'unknown error'}`);
-    }
-    ctx.log('Alert push sent.');
-    markWorkItem(ALERT_JOB, prev.generatedAt, 'success', {
-      detail: {
-        name: `Guard alert — baseline ${prev.generatedAt}`,
-        missingCount: diff.missing.length,
-        dropBytes: diff.dropBytes,
-        prevBytes: prev.totalBytes,
-        currentBytes: current.totalBytes,
-      },
+    ctx.announce({ title: alert.title, body: alert.body, priority: 'urgent', tags: 'rotating_light,warning' }, () => {
+      markWorkItem(ALERT_JOB, prev.generatedAt, 'success', {
+        detail: {
+          name: `Guard alert — baseline ${prev.generatedAt}`,
+          missingCount: diff.missing.length,
+          dropBytes: diff.dropBytes,
+          prevBytes: prev.totalBytes,
+          currentBytes: current.totalBytes,
+        },
+      });
     });
   }
 
-  // Suspected partial read: alert already went out above (loud is correct
+  // Suspected partial read: the alert was announced above (loud is correct
   // either way), but the baseline must survive so a misread self-heals.
   if (suspect) {
     ctx.log(

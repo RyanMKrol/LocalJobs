@@ -9,6 +9,7 @@
 // pipeline (branch/merge/notify) is parameterized over.
 import { callService } from '../../../core/services.js';
 import { tmdbGet } from '../../../core/plex-client.js';
+import { digestLines } from '../../../core/recommender/pure.js';
 import {
   creatorsOwnedAtLeast,
   primaryGenre,
@@ -349,10 +350,8 @@ const defaultSearchTv = (title: string, year: number | null): Promise<TmdbSearch
 /** Build a digest title + body for the new TV recommendations. */
 export function buildDigest(recs: Recommendation[]): { count: number; title: string; body: string } {
   const r = recs.length;
-  const names = recs.map((x) => x.title).slice(0, 10);
-  const body = names.join(', ') + (recs.length > names.length ? `, +${recs.length - names.length} more` : '');
   const title = `📺 ${r} TV show recommendation${r === 1 ? '' : 's'}`;
-  return { count: r, title, body };
+  return { count: r, title, body: digestLines(recs) };
 }
 
 function tmdbLink(tmdbId: number): string {
@@ -373,7 +372,6 @@ export const tvDomain: RecommenderDomain<PlexShow, TvTasteProfile> = {
   genreName: genreNameFromIds,
   tmdbUrl: tmdbLink,
   buildDigest,
-  pushJob: 'tv-recs',
   pushTags: 'television',
   reportFilename: 'tv-recommendations.md',
   reportHeading: '# TV show recommendations',

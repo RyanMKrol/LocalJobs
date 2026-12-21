@@ -1,5 +1,5 @@
 // Notify-stage tests (recs-only, T468) — dedup + digest + ignore-to-suppress
-// against the work_items ledger. Hermetic: NO live push (an injected capture fn),
+// against the work_items ledger. Hermetic: what is announced is captured,
 // synthetic recommendations file, scratch DB (npm test points LOCALJOBS_DB at
 // /tmp). Covers: first run = one digest of the whole pool; an already-notified
 // rec is NOT re-recommended; a freshly-recommended film aggregates into a new
@@ -14,23 +14,13 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getWorkItem, ignoreSurfacedItem, isWorkItemDone } from '../../../db/store.js';
-import type { JobContext } from '../../../core/types.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
+import type { Announcement } from '../../../engine/index.js';
 import { buildDigest, runNotify } from './notify.js';
 import { RECS_JOB, recKey } from '../recs.js';
 import { moviesDomain } from './branches.js';
 import type { Recommendation, RecommendationsFile, RecsHistoryFile } from '../types.js';
 
-function fakeCtx(): JobContext {
-  return { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
-}
-
-interface CapturedPush { title: string; body: string }
-function capturePush(sent: CapturedPush[]) {
-  return (async (title: string, body: string) => {
-    sent.push({ title, body });
-    return { ok: true };
-  }) as unknown as typeof import('../../../core/notifier.js').push;
-}
 
 // ── buildDigest aggregates count + pluralises + caps the body ──
 {
@@ -39,8 +29,8 @@ function capturePush(sent: CapturedPush[]) {
   const both = buildDigest([rec(2, 'RecFilm'), rec(3, 'RecTwo')]);
   assert.equal(both.count, 2);
   assert.match(both.title, /2 film recommendations/);
-  assert.match(both.body, /RecFilm/);
-  assert.match(both.body, /RecTwo/);
+  assert.equal(both.body, 'RecFilm (2001): great\nRecTwo (2001): great', 'one film per line, with its year and why');
+  assert.equal(buildDigest(Array.from({ length: 20 }, (_, i) => rec(i, `Film ${i}`))).body.split('\n').length, 20, 'every film is named');
   const solo = buildDigest([rec(4, 'Solo')]);
   assert.equal(solo.title, '🍿 1 film recommendation', 'singular');
   console.log('  ✓ buildDigest aggregates and pluralises');
@@ -66,9 +56,9 @@ const NOW = new Date('2026-06-24T00:00:00Z');
 // Run R1 — first recs run sends ONE digest, writes the report section, marks the
 // ledger, and appends history.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   writeRecs([rec(REC_A, 'Stalker', 'Science Fiction'), rec(REC_B, 'Ran', 'Drama')]);
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
+  await runNotify(announcingContext(sent), { now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
   assert.equal(sent.length, 1, 'one digest');
   assert.match(sent[0].title, /2 film recommendations/);
   assert.match(sent[0].body, /Stalker/);
@@ -96,8 +86,8 @@ const NOW = new Date('2026-06-24T00:00:00Z');
 
 // Run R2 — nothing new → no push (dedup per recommended tmdb id).
 {
-  const sent: CapturedPush[] = [];
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
+  const sent: Announcement[] = [];
+  await runNotify(announcingContext(sent), { now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
   assert.equal(sent.length, 0, 'already-recommended films are not re-recommended');
   console.log('  ✓ a re-run never re-recommends (dedup per tmdb id)');
 }
@@ -105,17 +95,17 @@ const NOW = new Date('2026-06-24T00:00:00Z');
 // Run R3 — ignore-to-suppress a recommendation: a NEW rec is ignored before notify →
 // excluded from BOTH the digest AND the report.
 {
-  const sent: CapturedPush[] = [];
+  const sent: Announcement[] = [];
   writeRecs([rec(REC_A, 'Stalker', 'Science Fiction'), rec(REC_B, 'Ran', 'Drama'), rec(REC_IGN, 'Solaris', 'Science Fiction')]);
   ignoreSurfacedItem(RECS_JOB, recKey(REC_IGN));
-  await runNotify(fakeCtx(), { push: capturePush(sent), now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
+  await runNotify(announcingContext(sent), { now: NOW, recsFile: rRecsFile, historyFile: rHistory, reportDir: rdir });
   assert.equal(sent.length, 0, 'the only new rec was ignored → no push');
   const md = readFileSync(rReportPath, 'utf8');
   assert.doesNotMatch(md, /Solaris/, 'an ignored recommendation is excluded from the report');
   console.log('  ✓ ignore-to-suppress excludes a recommendation from report + notifications');
 }
 
-// Run R4 — a FAILED digest push must not poison the ledger: `runNotify` throws,
+// Run R4 — an announcement that cannot be saved must not poison the ledger: `runNotify` throws,
 // no ledger row is written for the new rec, and history is not appended, so the
 // next run retries fresh.
 {
@@ -129,21 +119,18 @@ const NOW = new Date('2026-06-24T00:00:00Z');
     recommendations: [{ tmdbId: FAIL_REC, title: 'Fail Rec', year: 2001, reason: 'x', lens: 'serendipity', genre: 'Drama', tmdbRating: 7 }],
   } as RecommendationsFile));
 
-  const failingPush = (async () => ({ ok: false, error: 'network down' })) as unknown as typeof import('../../../core/notifier.js').push;
-
   await assert.rejects(
-    () => runNotify(fakeCtx(), {
-      push: failingPush,
+    () => runNotify(announcingContext([], { fails: true }), {
       now: NOW,
       recsFile: failRecsFile,
       historyFile: failHistoryFile,
       reportDir: failReportDir,
     }),
-    'runNotify throws when the digest push fails',
+    'runNotify throws',
   );
-  assert.ok(!isWorkItemDone(RECS_JOB, recKey(FAIL_REC), 1), 'rec NOT marked notified after a failed push');
-  assert.ok(!existsSync(failHistoryFile), 'history file not written after a failed push');
-  console.log('  ✓ a failed digest push throws and leaves the ledger/history untouched (retry next run)');
+  assert.ok(!isWorkItemDone(RECS_JOB, recKey(FAIL_REC), 1), 'rec NOT marked notified when the announcement was not saved');
+  assert.ok(!existsSync(failHistoryFile), 'history file not written when the announcement was not saved');
+  console.log('  ✓ an announcement that cannot be saved leaves the ledger and history untouched');
 }
 
 // T604: moviesDomain configuration — reportFilename must point to the

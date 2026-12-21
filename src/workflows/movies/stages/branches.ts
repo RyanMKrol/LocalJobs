@@ -16,6 +16,7 @@
 // shared pipeline (branch/merge/notify) is parameterized over.
 import { callService } from '../../../core/services.js';
 import { tmdbGet } from '../../../core/plex-client.js';
+import { digestLines } from '../../../core/recommender/pure.js';
 import {
   directorsOwnedAtLeast,
   genreNameFromIds,
@@ -315,10 +316,8 @@ const defaultSearchMovie = (title: string, year: number | null): Promise<TmdbSea
 /** Build the recs-only monthly digest push. */
 export function buildDigest(newRecs: Recommendation[]): { count: number; title: string; body: string } {
   const r = newRecs.length;
-  const recNames = newRecs.map((x) => x.title).slice(0, 8);
-  const body = recNames.join(', ') + (newRecs.length > recNames.length ? `, +${newRecs.length - recNames.length} more` : '');
   const title = `🍿 ${r} film recommendation${r === 1 ? '' : 's'}`;
-  return { count: r, title, body };
+  return { count: r, title, body: digestLines(newRecs) };
 }
 
 export const moviesDomain: RecommenderDomain<PlexMovie, TasteProfile> = {
@@ -335,7 +334,6 @@ export const moviesDomain: RecommenderDomain<PlexMovie, TasteProfile> = {
   genreName: genreNameFromIds,
   tmdbUrl: (tmdbId) => `https://www.themoviedb.org/movie/${tmdbId}`,
   buildDigest,
-  pushJob: 'movies',
   pushTags: 'clapper',
   reportFilename: 'recommendations.md',
   reportHeading: '# Plex movie recommendations',

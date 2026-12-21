@@ -6,12 +6,13 @@ jobs) into the owner's second-brain vault folder on disk. The vault is the owner
 
 ## How the stage hands data on (ports)
 
-A ports workflow with two stages (see "Ports" in the root `CLAUDE.md`):
+A ports workflow with three stages (see "Ports" in the root `CLAUDE.md`):
 
 | Stage | Inputs | Outputs |
 |---|---|---|
 | `vault-sync-export` | none | `result` (`vault-export-result`, inline: `{ synced, unchanged, failed }`) |
 | `vault-sync-index` | `exported` (the same) | `indexes` (`vault-index-result`, inline: rows, files and action per folder) |
+| `vault-sync-check-sources` | `indexes` (the same) | `sources` (`vault-source-check`, inline: `{ checked, behind }`) |
 
 The vault is outside the repo, so the output is what the run did to it rather than the folder
 itself. The artifact type is defined in `stages/export.job.ts` (the index stage's is in
@@ -69,6 +70,19 @@ ones included, ends by writing a report into the vault (`status.ts`, called from
 Times are ISO UTC, `schema: 1`. The reader is `chat/src/sync-status.ts` in the SecondBrain repo
 (the chat app's freshness line); change both together. A report that can't be written is
 logged as a warning and never fails the run. The SecondBrain repo gitignores the file.
+
+## The source check
+
+`vault-sync-check-sources` runs last. It fails, naming them, if any source workflow's latest run
+was `partial` or `failed`, so this run ends `partial` on the dashboard instead of looking green.
+The copy and the indexes are finished by then. It sends no push for that (`quietFailure: true`),
+because the source workflow has sent its own. A failure of the copy or the indexes is still pushed.
+
+- **Each failure is reported once.** Only a source run that finished after the last vault-sync run
+  that got this far counts. Otherwise a monthly source that broke would flag every daily sync for a
+  month. A source that breaks every night is reported every day. `.sync-status.json` has no such
+  limit: it keeps saying `partial` until the source recovers.
+- A source that has never run, or whose run was cancelled, is not an error here.
 
 ## Vault location + test guard
 

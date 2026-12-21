@@ -105,8 +105,9 @@ export function defaultSpawn(cwd: string): ChildProcess {
  * off on purpose). Relies on the Vercel CLI's own persistent login session
  * (`vercel login`, already established on this machine; the daemon runs as the
  * same OS user) rather than a passed token, so there is no new credential to
- * provision. The deploy goes through `callService('vercel', ...)`: a used-up
- * quota is recorded as a skip, not a failure.
+ * provision. The deploy goes through `callService('vercel', ...)`. A used-up
+ * quota, or a checkout that is not there, is recorded as a skipped deploy and then
+ * fails the stage: the site did not ship, and a green run would hide that.
  */
 export async function runVercelRedeploy(
   ctx: JobContext,
@@ -140,7 +141,7 @@ export async function runVercelRedeploy(
       'success',
       opts.report,
     );
-    return;
+    throw new Error(`Not deployed: ${target.envVarName} (${checkoutPath}) does not exist on disk`);
   }
 
   const spawnFn = opts.spawnFn ?? defaultSpawn;
@@ -161,7 +162,7 @@ export async function runVercelRedeploy(
     if (e instanceof QuotaExceededError) {
       ctx.log(`vercel service quota exhausted — skipping today's redeploy (${e.message})`, 'warn');
       recordOutcome(target, key, 'skipped', { reason: `quota-exhausted: ${e.message}` }, 'success', opts.report);
-      return;
+      throw new Error(`Not deployed: ${e.message}`);
     }
     const reason = e instanceof Error ? e.message : String(e);
     recordOutcome(target, key, 'failed', { reason }, 'failed', opts.report);
@@ -240,13 +241,13 @@ export default defineStage({
     'trigger there; the CLI deploys the local working tree directly and needs no Git integration ' +
     'at all. It relies on the Vercel CLI\'s existing persistent login session already established ' +
     'on this machine, so there is no credential to provision for this job. The checkout path comes ' +
-    'from the RYANKROL_CO_UK_PATH env var — if that var is unset or points at a path that does not ' +
-    'exist on disk, the job logs a warning and soft-skips rather than failing. The spawned "vercel" ' +
+    'from the RYANKROL_CO_UK_PATH env var. If that var is unset the job logs a warning and skips; ' +
+    'if it points at a path that does not exist on disk, the run fails. The spawned "vercel" ' +
     'process is subject to its own internal 10-minute timeout-and-kill, separate from and shorter ' +
     'than the job\'s own outer timeout, so a hung deploy is always cleaned up before the executor ' +
     'would otherwise need to hard-kill the job process itself. The deploy is counted against the ' +
     'vercel service\'s daily and monthly caps, which this job shares with the PomoDiary job, and a ' +
-    'run that finds a cap used up skips with a warning instead of failing. A failed deploy fails ' +
+    'run that finds a cap used up does not deploy, and fails so that it is noticed. A failed deploy fails ' +
     'the run and is retried once. Every run records how it went (deployed, skipped or failed) as ' +
     'the stage\'s output and as one ledger row per day, which points at a small JSON file under ' +
     'data/out.',

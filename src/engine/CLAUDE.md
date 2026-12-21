@@ -41,7 +41,7 @@ every hour.
 | `types.ts` | The engine's types (jobs, workflows, runs, gate results) |
 | `host.ts` | `configureEngine` / `EngineHost`: how the application supplies its jobs and receives settled runs |
 | `ports.ts` | The stage contract: `ArtifactType` and its constructors, `defineStage`, `StageContext`, and the pure binding and validation (`bindWorkflowPorts`, `validateWorkflowContracts`, `portGates`, `workflowMode`). No database, and no I/O beyond an artifact's own `read` |
-| `stage-runtime.ts` | Child side of ports: builds a stage's context (`ctx.run` / `input` / `inputs` / `output`), records what it commits, and runs the end-of-run sweep |
+| `stage-runtime.ts` | Child side of ports: builds a stage's context (`ctx.run` / `input` / `inputs` / `output` / `announce`), records what it commits, and runs the end-of-run sweep |
 | `resolve-inputs.ts` | Daemon side of ports: `resolveInput` and `uncommittedOutputs` |
 | `dag.ts` | Build and validate topological order, cycle detection, `executeDag` (honours an `AbortSignal`), the `Gate` type, `gateFailurePrefix`, `classifyGates` |
 | `workflow-executor.ts` | Orchestrates a workflow run: stages in DAG order, gates, `after` waits, resume, retries, cycling, the active-run registry and `cancelWorkflowRun()`, the one-active-run guard |
@@ -51,7 +51,7 @@ every hour.
 | `reporting.ts` | A stage's (or the whole workflow's) Inputs & Outputs for one run, from what the engine recorded: `stageIo`, `artifactItems`, `latestProductArtifacts` |
 | `items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | The item loop and snapshot ledger; save-then-mark; atomic file helpers; SHA-256 of a file and a listing fingerprint for a directory |
 | `retention.ts`, `faults.ts` | The daily trim of old per-run detail and old log lines; fault injection for a real run |
-| `testing/` | `context.ts`, `fixture-host.ts`, `fixture-runner.ts`, `scenario.ts` |
+| `testing/` | `context.ts`, `announce.ts`, `fixture-host.ts`, `fixture-runner.ts`, `scenario.ts` |
 | `scenarios/` | Fixture workflows and the tests that run them end to end |
 
 ## Processes
@@ -198,16 +198,21 @@ row saying so, instead of being absent.
   non-empty `stalledJobs` downgrades an otherwise clean run to `partial`.
 - A genuine "nothing to do" (no advance and no soft stop) settles `skipped`, so an idle night
   raises no alarm.
+- An item whose ledger row ends the run as `failed` also makes an otherwise clean run `partial`.
+  A stage should fail itself when its items do; this catches one that does not.
 - This exists because `places` reported success for 18 nights after its Gemini credits ran out
   while a 514-item backlog went untouched.
 
 ### Notifications
 
-`runWorkflow` hands the settled run to the host once, at the end, and the host sends one
-aggregate push (`notifyWorkflow`). There are no per-stage pushes. `partial` maps to a warning at
-high priority. The push is gated by `effectiveWorkflowNotifyEnabled(def)` (database value, else
-the manifest's `notifyEnabled`, else `true`), read fresh each run; when disabled, the run logs a
-"Notifications disabled…" line instead.
+`runWorkflow` hands every settled run to the host once, at the end (`handToHost`), and the host
+decides whether it is worth a push: `src/core/CLAUDE.md`, "Notifications". The engine's own part:
+
+- `ctx.announce(message, record?)` in a stage saves the message in the `notifications` table, in the
+  same transaction as the ledger marks made in `record`. The child never sends anything.
+- A workflow whose notifications are off (`effectiveWorkflowNotifyEnabled(def)`: database value, else
+  the manifest's `notifyEnabled`, else `true`, read fresh each run) is not handed over. What its
+  stages announced is dropped, and the run logs "Notifications disabled…".
 
 ### Resuming a failed run
 

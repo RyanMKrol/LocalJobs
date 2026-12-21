@@ -10,10 +10,10 @@ export default makeNotifyStage(tvDomain, tvArtifacts, {
     'show already recorded in the tv-recs ledger (keyed by TMDB id, under the job name tv-recs rather than ' +
     'this stage\'s own name) as already announced, so each recommended show is announced exactly once ' +
     'however many monthly runs it keeps appearing in. On every run it rewrites the markdown report at ' +
-    'data/out/reports/tv-recommendations.md with all current recommendations. If any are new it sends one ' +
-    'digest push, and only after the push succeeds records each announced show in the ledger and appends it ' +
-    'to the recommendation-history file, which the branches and the merge read on later runs to steer away ' +
-    'from repeats. A failed push fails the run before anything is recorded, so it is retried.',
+    'data/out/reports/tv-recommendations.md with all current recommendations. If any are new it ' +
+    'announces them, each with why it was picked, in one notification sent when the run ends. It records each ' +
+    'announced show in the ledger in the same transaction, then appends it to the recommendation-history file, which the branches and the merge read on later runs to steer away ' +
+    'from repeats.',
   timeoutMs: 120_000,
   maxRetries: 3,
 }, { before: ensureDirs });

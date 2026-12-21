@@ -249,6 +249,8 @@ export function resetWorkflowOutput(workflowName: string): WorkflowResetResult {
     // run_artifacts / run_inputs: the per-run record of what each stage read and wrote
     db.prepare('DELETE FROM run_artifacts WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_name = ?)').run(workflowName);
     db.prepare('DELETE FROM run_inputs WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_name = ?)').run(workflowName);
+    db.prepare('DELETE FROM notifications WHERE workflow_name = ?').run(workflowName);
+    db.prepare('DELETE FROM workflow_problems WHERE workflow_name = ?').run(workflowName);
     // work_items: ledger rows for member jobs
     const itemsDeleted = db.prepare(`DELETE FROM work_items WHERE job_name IN (${ph})`).run(...jobNames).changes;
     // run_logs: cascade-delete before runs (subquery avoids large IN lists)
@@ -284,6 +286,8 @@ export function deleteWorkflowCompletely(workflowName: string): WorkflowDeleteRe
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM run_artifacts WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_name = ?)').run(workflowName);
     db.prepare('DELETE FROM run_inputs WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_name = ?)').run(workflowName);
+    db.prepare('DELETE FROM notifications WHERE workflow_name = ?').run(workflowName);
+    db.prepare('DELETE FROM workflow_problems WHERE workflow_name = ?').run(workflowName);
     const workflowRunLogs = db.prepare(
       'DELETE FROM workflow_run_logs WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_name = ?)'
     ).run(workflowName).changes;

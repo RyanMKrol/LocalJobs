@@ -6,14 +6,14 @@ import { runAlert } from './alert.js';
 export default defineStage({
   name: 'plex-posters-alert',
   description:
-    'Last stage of the Plex poster backup: tells the owner which posters changed. It sends one push ' +
+    'Last stage of the Plex poster backup: tells the owner which posters changed. It announces it once ' +
     'whenever any poster in a looked-after library is different from the previous snapshot ' +
     '(PLEX_POSTER_ALERT_MIN raises the number that takes; PLEX_POSTER_IGNORE_LIBRARIES names the ' +
-    'libraries to leave out). The push groups the titles by why their poster changed: Plex matched ' +
+    'libraries to leave out). The message groups the titles by why their poster changed: Plex matched ' +
     'the title again, the poster was not locked, an online poster took over, or the owner uploaded a ' +
     'new one. It is high priority unless every change is an upload, and it names the snapshot that ' +
-    'still has the old posters. A ledger row keyed by the snapshot\'s timestamp records that the push ' +
-    'went out, so a retry cannot send it twice. When nothing changed it sends nothing. If any posters ' +
+    'still has the old posters. A ledger row keyed by the snapshot\'s timestamp is saved with ' +
+    'the message, so a retry cannot announce it twice. When nothing changed it says nothing. If any posters ' +
     'could not be downloaded this run, it fails after recording its result, naming them, so the run ' +
     'ends as a warning even though the snapshot itself was written.',
   timeoutMs: 60_000,

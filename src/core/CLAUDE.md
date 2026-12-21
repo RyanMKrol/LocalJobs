@@ -10,7 +10,8 @@ workflow.
 | `plex-posters.ts` | Reading and setting a poster's lock, what poster is selected, and the libraries whose posters are left alone |
 | `browser.ts` | The shared headless-browser launch for reputation-gated scrapes |
 | `services.ts` | `callService`, the shared rate-limit and quota middleware (rules in `src/services/CLAUDE.md`) |
-| `notifier.ts` | Run alerts: ntfy push plus a macOS notification |
+| `run-notifications.ts` | Decides what a finished run is worth telling, and sends it as one push |
+| `notifier.ts` | Sends a push through ntfy, plus a macOS notification |
 | `scheduler.ts` | croner triggers for scheduled workflows |
 | `quiet-hours.ts` | The rule that a long workflow is scheduled inside the quiet hours |
 | `recommender/` | The stages the film and TV recommender workflows share (see `src/workflows/movies/CLAUDE.md` and `tv-recs/CLAUDE.md`) |
@@ -79,16 +80,44 @@ The profile is shared at the framework level: `data/chrome-profile/`
 uses it, so each benefits from the cookies the others accumulated. Do not define a job-local
 profile path.
 
-## Notifier (`notifier.ts`)
+## Notifications (`run-notifications.ts`, `notifier.ts`)
 
-- `notifyWorkflow` is called once per workflow run, at the end. That is the only push a run
-  sends. `notifyStage` is still exported but nothing calls it.
-- The body comes from `workflowNotificationBody`: the stage roll-up line plus a counts line
-  (`N done · N failed · N not attempted · N stuck`, empty fragments left out) built from
-  `workflowRunItemTally` and `workflowStuckCount`. The counts matter: the roll-up alone reads the
-  same whether a run processed 500 items or none.
-- A tally lookup can never block the push. On any throw the body falls back to the roll-up line.
-- A `partial` run is sent as a warning at high priority, a failure as an error.
+A push has to be worth reading. The engine hands every settled run to `settleRun`, which is the
+only place that decides whether to send one:
+
+| The run | What is sent |
+|---|---|
+| A stage announced something (`ctx.announce`) | The announcement, with its content |
+| `partial` or `failed` | What broke: each failed stage with its error, up to eight failed items, the counts |
+| `partial` or `failed`, and the same problem was already pushed | Nothing, then a reminder once a week until it is fixed |
+| `success` or `skipped` with nothing announced, or `cancelled` | Nothing. The run's log says "No notification sent" |
+
+- A run sends at most one push. News and a problem in the same run are put together, under the title
+  and priority of the more urgent one.
+- **What "the same problem" means.** A problem is a set of parts: each failed stage with its error
+  (numbers ignored) and each failed item. A run with a part not seen before is pushed at once. The
+  memory is one row per workflow in `workflow_problems`. A `success` or `skipped` run clears it, so
+  the next failure counts as new. A limited run does not clear it, because it did not look at
+  everything.
+- **Nothing is lost when ntfy is down.** A message is saved in the `notifications` table first and
+  marked sent afterwards. The daemon tries unsent ones again shortly after it starts and every ten
+  minutes. `ctx.announce` saves the message in the same transaction as the ledger rows that say
+  "already announced", so the two cannot disagree.
+- A job with `quietFailure: true` still makes its run `partial`, but is left out of the push. It is
+  for a stage that only reports a problem another workflow has already pushed about
+  (`vault-sync-check-sources`).
+- The dashboard's Notifications switch (or `notifyEnabled: false`) mutes a workflow completely. What
+  its stages announced is dropped, not kept for later.
+- A body is kept under 3,800 bytes, cut at the end of a line, because ntfy turns anything over 4,096
+  into an attachment the phone does not show.
+- `workflowNotificationBody` in `notifier.ts` writes the roll-up and counts lines
+  (`N done · N failed · N not attempted · N stuck`, empty fragments left out). A tally lookup can
+  never block a push: on any throw the body falls back to the roll-up line.
+- `push` in `notifier.ts` is the sender. Three workflows call it directly, outside all of the above:
+  `claude-warmer` (the Claude login alert), `padel-alerts` (its own status alert) and
+  `spotify-plays` (polling has stopped, or the login is running out). They run many times a day, have
+  run notifications switched off, and each remembers what it already told. Anything else uses
+  `ctx.announce`.
 
 ## Scheduler (`scheduler.ts`)
 

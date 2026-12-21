@@ -6,6 +6,7 @@
 // in isolation: data flows down the chain, a bad output stops it at the source, a
 // failure mid-chain skips what follows, retries, and cancelling.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { markWorkItem } from '../../db/store.js';
 import { acceptAny, defineStage, fileArtifact, fromChecks, inlineArtifact, jsonArtifact } from '../ports.js';
 import { inScenario as at, scenarioMode as mode } from '../testing/scenario.js';
 import type { JobDefinition, WorkflowDefinition } from '../types.js';
@@ -64,6 +65,9 @@ const publish = defineStage({
     // A stage may write a file however it likes; the engine commits it at the end.
     writeFileSync(ctx.output('report').path, `# Report\n\nSum: ${sum}\n`);
     ctx.output('total').write(sum);
+    if (mode('ln-publish') === 'announce') {
+      ctx.announce({ title: 'New total', body: `The sum is ${sum}`, priority: 'high' }, () => markWorkItem('ln-publish', String(sum), 'success'));
+    }
   },
 });
 

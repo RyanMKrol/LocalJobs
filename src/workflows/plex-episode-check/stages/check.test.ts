@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JobContext } from '../../../core/types.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
 import { listSuccessWorkItems } from '../../../db/store.js';
 import { makeMemFs } from '../../plex-rename/memfs.js';
 import type { PlexMetadataItem } from '../../plex-rename/types.js';
@@ -54,7 +55,8 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
       })),
     );
   const log: string[] = [];
-  const ctx: JobContext = { log: (m) => void log.push(m), progress() {}, selectedRoots: () => null, rootAllowed: () => true };
+  let saving = true;
+  const ctx: AnnouncingContext = { ...announcingContext(), log: (m) => void log.push(m), announce: (m, record) => { if (!saving) throw new Error('could not save the announcement'); record?.(); pushes.push(m.body); } };
   const dir = mkdtempSync(join(tmpdir(), 'episode-check-'));
   const pushes: string[] = [];
   const names: { from: string; to: string; bytes: number }[] = [];
@@ -63,6 +65,7 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
   fs.rename = async (a, b) => { events.push('rename'); await rename(a, b); };
   const key = seasonKey(show, 6);
   return {
+    setSaving: (on: boolean) => { saving = on; },
     fs, log, pushes, names, events, dir, folder, watched, key,
     names6: () => [...fs.files.keys()].map((p) => p.slice(p.lastIndexOf('/') + 1)).sort(),
     survey: () =>
@@ -85,7 +88,7 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
         correctionsDir: join(dir, 'corrections'), reportOut: join(dir, 'report.md'),
         recordOriginalName: (r) => { events.push('name saved'); names.push(r); },
         probeHealth: async () => ({ ok: true, ms: 1 }), backup: async () => void events.push('backup'), refresh: async () => void events.push('refresh'),
-        leaves, sleep: async () => {}, push: async (_t, b) => { pushes.push(b); return { ok: true }; }, ...over,
+        leaves, sleep: async () => {}, ...over,
       });
     },
   };
@@ -127,10 +130,12 @@ test('the off switch: nothing is touched, and the same news is sent once', async
   assert.match(readFileSync(join(w.dir, 'report.md'), 'utf8'), /s06e06 - The Lover\.mkv\n {2}→ The Office \(2005\) - s06e05 - Mafia\.mkv/);
 });
 
-test('a push that failed is sent again next time', async () => {
+test('news that could not be saved is told next time', async () => {
   const w = world();
   await w.survey();
-  await w.correct({ enabled: false, push: async () => ({ ok: false, error: 'offline' }) });
+  w.setSaving(false);
+  await assert.rejects(() => w.correct({ enabled: false }), /could not save/);
+  w.setSaving(true);
   await w.correct({ enabled: false });
   assert.equal(w.pushes.length, 1);
 });
@@ -219,7 +224,7 @@ test('a season left half done by a crash is put back before anything else', asyn
 
 test('an incomplete read is a failed run, not a clean library', async () => {
   const w = world();
-  const ctx: JobContext = { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
+  const ctx = announcingContext();
   await w.survey();
   const plex = { fetchSections: async () => [{ key: '5', type: 'show', title: 'TV', Location: [{ path: LIB }] }], fetchSectionItems: async () => [], fetchAllLeaves: async () => [] };
   await assert.rejects(runSurvey(ctx, { plex, readMoves: () => [], readCorrections: () => [] }), /no episodes at all/);

@@ -122,10 +122,9 @@ and is retried. `timeoutMs` 30 minutes, `maxRetries: 2`.
 
 **`tv-recs-notify`** removes anything the owner dismissed, finds the shows with no done row in
 the `tv-recs` ledger, and rewrites `data/out/reports/tv-recommendations.md` (all current
-recommendations, new ones flagged) on every run. If there are new shows it sends one push, and
-only after the push succeeds does it mark each show `success` in the ledger and append it to
-`recs-history.json`. A failed push throws before anything is marked, so the retry sends the
-digest again. `timeoutMs` 2 minutes, `maxRetries: 3`.
+recommendations, new ones flagged) on every run. If there are new shows it announces them
+(`ctx.announce`), one line per show with its year and why it was picked, marks each one `success`
+in the ledger in the same transaction, and then appends it to `recs-history.json`. `timeoutMs` 2 minutes, `maxRetries: 3`.
 
 **Recs-history rows.** Each appended row is `{ tmdbId, title, year, at }`, the same shape `movies`
 uses. Older rows that have only `{ title, year }` still load and are left as they are. The
@@ -149,7 +148,7 @@ workflow). Both workflows run the same code with a different `RecommenderDomain`
 folder keeps what is specific to TV:
 
 - `stages/branches.ts`: the 8 branches' prompt text and the `tvDomain` object (the TMDB
-  `/search/tv` call, the TMDB TV-genre table, the digest wording, the push job and tags, the
+  `/search/tv` call, the TMDB TV-genre table, the digest wording and its icon, the
   report heading and filename, and `extraNotifyDetail`: a TV ledger row's `detail` also carries a
   `tmdbUrl`, which a movie row's does not).
 - `recs.ts`: re-exports of the shared pure helpers (`src/core/recommender/pure.ts`), plus

@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { push } from '../../../core/notifier.js';
 import { ignoredItemKeys, isWorkItemDone, markWorkItem } from '../../../db/store.js';
-import type { JobContext } from '../../../engine/index.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
 import type { FranchiseGap, FranchiseGapsFile } from '../../movies/types.js';
 import { missingMoviesConfig } from '../config.js';
 import type { GapsDigest } from '../contracts.js';
@@ -17,21 +16,21 @@ export function gapKey(tmdbId: number): string {
   return String(tmdbId);
 }
 
-/** Build the gaps-only digest push. */
+/** Build the digest: one line per collection, naming every new film missing from it. */
 export function buildDigest(newGaps: FranchiseGap[]): { count: number; title: string; body: string } {
   const g = newGaps.length;
-  const gapNames = newGaps.map((x) => x.title).slice(0, 10);
-  const body = gapNames.join(', ') + (newGaps.length > gapNames.length ? `, +${newGaps.length - gapNames.length} more` : '');
-  const title = `🎬 ${g} franchise gap${g === 1 ? '' : 's'} detected`;
-  return { count: g, title, body };
+  const byCollection = new Map<string, string[]>();
+  for (const x of newGaps) {
+    byCollection.set(x.collectionName, [...(byCollection.get(x.collectionName) ?? []), `${x.title}${x.year ? ` (${x.year})` : ''}`]);
+  }
+  return {
+    count: g,
+    title: `🎬 ${g} new film${g === 1 ? '' : 's'} missing from your collections`,
+    body: [...byCollection].map(([name, films]) => `${name}: ${films.join(', ')}`).join('\n'),
+  };
 }
 
-/** A push function shaped like core/notifier `push` (injectable for tests). */
-export type PushFn = typeof push;
-
 export interface NotifyOpts {
-  /** Override the digest push (tests). Defaults to the real `push`. */
-  push?: PushFn;
   /** Override "now" (tests). Defaults to a fresh Date. */
   now?: Date;
   /** Override the franchise-gaps file path (tests). */
@@ -43,8 +42,8 @@ export interface NotifyOpts {
 /**
  * Stage 3 — the weekly franchise-gap digest. Reads the fresh franchise gaps,
  * drops anything the owner has manually IGNORED, finds the ones NOT already in
- * the "notified" ledger, sends a digest covering the newly-detected gaps, then
- * marks each notified gap done so it never repeats. Also (re)writes a markdown
+ * the "notified" ledger, announces the newly-detected gaps, and
+ * marks each one done so it never repeats. Also (re)writes a markdown
  * report grouped by collection.
  *
  * The ledger is a "notified" log, NOT a work-done log — keyed by the missing
@@ -52,9 +51,8 @@ export interface NotifyOpts {
  * gap is notified at most once ever and an `ignored` gap leaves BOTH the report
  * AND notifications.
  */
-export async function runNotify(ctx: JobContext, opts: NotifyOpts = {}): Promise<GapsDigest> {
+export async function runNotify(ctx: AnnouncingContext, opts: NotifyOpts = {}): Promise<GapsDigest> {
   ensureDirs();
-  const pushFn = opts.push ?? push;
   const now = opts.now ?? new Date();
   const gapsFile = opts.gapsFile ?? missingMoviesConfig.gapsOut;
   const reportDir = opts.reportDir ?? missingMoviesConfig.reportDir;
@@ -97,35 +95,27 @@ export async function runNotify(ctx: JobContext, opts: NotifyOpts = {}): Promise
 
   if (newGaps.length === 0) {
     ctx.progress(100, 'nothing new to notify');
-    ctx.log('Nothing new — no digest sent. ✓');
+    ctx.log('Nothing new to announce. ✓');
     return result([]);
   }
 
   const digest = buildDigest(newGaps);
-  ctx.log(`Digest: ${digest.title} — ${digest.body}`);
-  const res = await pushFn(digest.title, digest.body, { job: 'missing-movies', tags: 'movie_camera', priority: 'default' });
-  ctx.log(res.ok ? `digest push sent — ${digest.title}` : `digest push FAILED (${res.error})`, res.ok ? 'info' : 'error');
-
-  if (!res.ok) {
-    throw new Error(
-      `digest push failed (${res.error}) — ${newGaps.length} gap(s) ` +
-      'were NOT marked notified so the next run retries the digest.',
-    );
-  }
-
-  for (const g of newGaps) {
-    markWorkItem(NOTIFY_JOB, gapKey(g.tmdbId), 'success', {
-      detail: {
-        name: `${g.collectionName}: ${g.title}`,
-        markdown: reportPath,
-        title: g.title,
-        year: g.year,
-        collectionId: g.collectionId,
-        collectionName: g.collectionName,
-        tmdbRating: g.tmdbRating,
-      },
-    });
-  }
+  // Saved together with the ledger rows, so a gap is never marked without being told.
+  ctx.announce({ title: digest.title, body: digest.body, tags: 'movie_camera' }, () => {
+    for (const g of newGaps) {
+      markWorkItem(NOTIFY_JOB, gapKey(g.tmdbId), 'success', {
+        detail: {
+          name: `${g.collectionName}: ${g.title}`,
+          markdown: reportPath,
+          title: g.title,
+          year: g.year,
+          collectionId: g.collectionId,
+          collectionName: g.collectionName,
+          tmdbRating: g.tmdbRating,
+        },
+      });
+    }
+  });
 
   ctx.progress(100, `${newGaps.length} gap(s) notified`);
   ctx.log(`Marked ${newGaps.length} gap(s) notified.`);

@@ -157,9 +157,29 @@ audits re-read the library and re-check TMDB every time). Such a workflow declar
 `inputKeys()`, so it is not limitable, and its scan and check stages recompute fresh every run.
 Idempotency then lives only in the final stage, which uses the ledger as a "have I already
 notified this?" log: it keys each actionable result (`missing-tv-seasons` uses `<id>::S<n>`),
-treats rows not yet `success` as newly detected, sends one digest of just those, and marks them
-done, so each is announced exactly once. Record rows only for actionable items. Use this shape
+treats rows not yet `success` as newly detected, announces just those, and marks them done in the
+same call, so each is announced exactly once. Record rows only for actionable items. Use this shape
 when the work is a periodic audit or alert, not a build.
+
+## ✅ Tell the owner through `ctx.announce`, and only with content
+
+A stage never sends a push itself. When it has something the owner would want to read, it calls
+
+```ts
+ctx.announce({ title: '2 new seasons', body: 'Futurama S8\nBridgerton S4' }, () => {
+  for (const s of news) markWorkItem(NOTIFY_JOB, keyOf(s), 'success', { detail });
+});
+```
+
+- The body is the news itself, one thing per line, readable without opening the dashboard. "The
+  workflow finished" is not news.
+- Put the ledger marks in the second argument. They are saved together with the message, so an item
+  is never marked as told without the message existing, and never told twice.
+- The message goes out when the run ends, as part of the run's one push, and is sent again later if
+  that fails. `priority` (`default`, `high`, `urgent`) and `tags` are optional.
+- Do not announce failures. Throw, and the framework reports it, once and then weekly.
+- Test a stage's function with `announcingContext(sent)` from `src/engine/testing/announce.js`, which
+  collects what is announced.
 
 ## ✅ A ledger row's `detail` must say what the stage did to the item
 
@@ -195,8 +215,8 @@ one-stage workflow that writes one report declares it as an output and is done. 
 a per-run or per-week ledger row just to appear there.
 
 The product stage is the last stage unless another is marked `product: true` on its `defineStage`
-(`plex-rename-apply`, `plex-posters-record`), for a workflow that ends with a stage that only sends a
-push now and then. The manifest's old `outputJob` field is gone.
+(`plex-rename-apply`, `plex-posters-record`), for a workflow that ends with a stage that only
+announces something now and then. The manifest's old `outputJob` field is gone.
 
 To render a file as something other than markdown, record `detail.format` and `detail.path`. The
 forms and how to add one are in `src/api/CLAUDE.md` and `dashboard/CLAUDE.md`.

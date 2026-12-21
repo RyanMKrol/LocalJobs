@@ -47,7 +47,7 @@ the `library-snapshot` format is exempted from the output endpoints' 512 KB payl
 The stage writes both files itself and the engine commits them when the run ends. Both are
 committed only by a run that succeeds, so the snapshot card on the dashboard always shows
 exactly the inventory the next run will diff against. The runs that deliberately leave the
-baseline alone (a failed alert push, a suspected partial read) throw, so they fail for that
+baseline alone (an alert that could not be saved, a suspected partial read) throw, so they fail for that
 reason and not for a missing output. The snapshot's check refuses an empty inventory.
 
 The stage reads the previous baseline straight from `data/out/library-snapshot.json`. That is
@@ -58,17 +58,18 @@ its own job name.
 
 ## The write-ordering invariant (protect this)
 
-**The baseline snapshot is only ever overwritten AFTER the alert path settles.** A failed
-push throws before the snapshot write, so the run fails with the old baseline intact and the
-retry re-diffs and re-attempts. This ordering IS the feature: reordering the writes could
-silently swallow a deletion. `stages/scan.test.ts` asserts it directly (push failure leaves
+**The baseline snapshot is only ever overwritten AFTER the alert is saved.** `ctx.announce`
+saves it, and the framework sends it and keeps trying if that fails. An alert that cannot be saved
+throws before the snapshot write, so the run fails with the old baseline intact and the retry
+re-diffs. This ordering IS the feature: reordering the writes could
+silently swallow a deletion. `stages/scan.test.ts` asserts it directly (a failed save leaves
 the baseline untouched).
 
 Because the baseline only advances on success, each disappearance is naturally alerted
 exactly once. The already-alerted ledger (job `plex-library-guard-alert`, keyed by the
-previous snapshot's `generatedAt`) exists only for the crash-between-push-and-write / retry
-path, mirroring missing-tv-seasons' notify-once pattern; it is checked before pushing and
-marked only after a successful push. A file that reappears is counted as an addition
+previous snapshot's `generatedAt`) covers a crash between the alert and the snapshot write, and
+a suspect read that keeps its baseline; it is checked before announcing and saved with the
+alert. A file that reappears is counted as an addition
 (logged, never pushed).
 
 ## Bad-read guards

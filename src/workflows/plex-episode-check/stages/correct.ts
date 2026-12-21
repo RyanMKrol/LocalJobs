@@ -1,9 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { push } from '../../../core/notifier.js';
 import { plexRefreshSection, triggerButlerBackup } from '../../../core/plex-client.js';
 import { callService } from '../../../core/services.js';
-import type { JobContext } from '../../../core/types.js';
+import type { AnnouncingContext, JobContext } from '../../../engine/index.js';
 import { isWorkItemDone, markWorkItem, recordUsage, usageToday } from '../../../db/store.js';
 import { plexRenameConfig } from '../../plex-rename/config.js';
 import { fetchAllLeaves, mountHealthy, plexToLocal, probePlexHealth, realWriteFs, shareOf, type PlexHealth, type WriteFsSeam } from '../../plex-rename/lib.js';
@@ -40,11 +39,10 @@ export interface CorrectOverrides {
   refresh?: (plexDir: string) => Promise<void>;
   leaves?: (showKey: string) => Promise<PlexMetadataItem[]>;
   sleep?: (ms: number) => Promise<void>;
-  push?: typeof push;
   now?: () => Date;
 }
 
-export async function runCorrect(ctx: JobContext, opts: CorrectOverrides = {}): Promise<void> {
+export async function runCorrect(ctx: AnnouncingContext, opts: CorrectOverrides = {}): Promise<void> {
   const fs = opts.fs ?? realWriteFs;
   const enabled = opts.enabled ?? episodeCheckConfig.correctEnabled;
   const maxSeasons = opts.maxSeasons ?? episodeCheckConfig.maxSeasonsPerRun;
@@ -163,11 +161,11 @@ export async function runCorrect(ctx: JobContext, opts: CorrectOverrides = {}): 
     ...group('Needs you', newPeople.map((r) => r.d.name)),
   ];
   if (lines.length > 0) {
-    const res = await (opts.push ?? push)('Plex episodes: weekly check', `${lines.join('\n')}\nDetails are on the run page.`, { tags: 'mag', job: JOB_NAME });
-    if (res.ok) for (const r of [...newReady, ...newPeople]) markWorkItem(TOLD_JOB, toldKey(r.key, r.d), 'success', { detail: { name: r.d.name, verdict: r.d.verdict } });
-    else ctx.log(`⚠ The push failed (${res.error ?? 'unknown error'}). The same news is sent next week.`, 'warn');
+    ctx.announce({ title: 'Plex episodes: weekly check', body: `${lines.join('\n')}\nDetails are on the run page.`, tags: 'mag' }, () => {
+      for (const r of [...newReady, ...newPeople]) markWorkItem(TOLD_JOB, toldKey(r.key, r.d), 'success', { detail: { name: r.d.name, verdict: r.d.verdict } });
+    });
   } else {
-    ctx.log('Nothing new to tell, so no push.');
+    ctx.log('Nothing new to tell.');
   }
   ctx.log(`Corrected ${corrected.length} · left for another time ${postponed.length} · failed ${failed.length} · need a person ${people.length} (${newPeople.length} new) · Plex refresh ${refreshes.length}`);
   ctx.progress(100, enabled ? `${corrected.length} season(s) corrected` : `${ready.length} season(s) would be corrected`);

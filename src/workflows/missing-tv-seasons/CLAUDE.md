@@ -31,8 +31,8 @@ plex-tv-snapshot → tmdb-season-check → plex-seasons-notify
    `data/out/missing-seasons.json`: `shows[]` (those with a complete missing season),
    `unverifiable[]` (no GUID) and `errors[]` (TMDB call failed). `timeoutMs` 30 minutes,
    `maxRetries: 3`.
-3. **`plex-seasons-notify`** sends one digest push naming every newly found `(show, season)`
-   pair, then marks each one so it is never announced again. It rewrites the markdown report
+3. **`plex-seasons-notify`** announces every newly found `(show, season)`
+   pair in one message, one show per line, and marks each one so it is never announced again. It rewrites the markdown report
    `data/out/reports/missing-seasons.md` on every run. `timeoutMs` 2 minutes, `maxRetries: 3`.
 
 ## How the stages hand data to each other (ports)
@@ -73,7 +73,7 @@ The only ledger is stage 3's. It is a "have I already announced this?" log, not 
 under job name `plex-seasons-notify` (`NOTIFY_JOB` in `stages/notify.ts`), keyed
 `pairKey(tmdbId, season) = "<tmdbId>::S<season>"`. A pair with no done row is new. Rows are
 written only for pairs that were announced, so an up-to-date show never appears in the ledger.
-Pairs are marked only after the push succeeds, so a failed push is retried. The first run
+Pairs are marked in the same transaction as the announcement (`ctx.announce`). The first run
 announces the whole backlog in one digest. These rows are what the notify stage lists as its
 items on a run page.
 

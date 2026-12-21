@@ -5,7 +5,6 @@ import {
   createWorkflowRun, finishWorkflowRun, markWorkItem, rollUpWorkflowProgress, syncJob, syncWorkflow,
 } from '../db/store.js';
 import {
-  notifyWorkflow,
   workflowNotificationBody,
   sanitizeHeader,
   _sendNtfyToUrl,
@@ -316,36 +315,6 @@ test('zero-noise: a clean run omits the failed/skipped/stuck fragments', async (
   assert.ok(!/not attempted/.test(body), `no skipped fragment expected: ${body}`);
   assert.ok(!/stuck/.test(body), `no stuck fragment expected: ${body}`);
 });
-
-test('a partial run pushes ⚠️ at HIGH priority, so a stall actually reaches the phone', async () => {
-  syncJob({ name: 'notif-prio-job', run: async () => {} });
-  syncWorkflow({ name: 'notif-prio-wf', jobs: [{ job: 'notif-prio-job' }] });
-  const runId = createWorkflowRun('notif-prio-wf', 'schedule');
-  markWorkItem('notif-prio-job', 'blocked', 'skipped', { workflowRunId: runId });
-  finishWorkflowRun(runId, 'partial');
-
-  const seen: { title: string; priority: string; body: string }[] = [];
-  const capture: typeof fetch = async (_url, init) => {
-    const h = new Headers(init?.headers);
-    seen.push({ title: h.get('Title') ?? '', priority: h.get('Priority') ?? '', body: String(init?.body ?? '') });
-    return new Response('', { status: 200, headers: new Headers() });
-  };
-  const origTopic = config.ntfyTopic;
-  config.ntfyTopic = 'test-topic';
-  _setFetchForTest(capture);
-  try {
-    await notifyWorkflow('notif-prio-wf', runId, 'partial', () => {});
-    assert.equal(seen.length, 1, 'exactly one aggregate push');
-    assert.equal(seen[0].priority, 'high', 'a partial run must be HIGH priority, not default');
-    assert.match(seen[0].title, /partial/, `title should name the status: ${seen[0].title}`);
-    assert.match(seen[0].body, /0 done/, `body should carry the counts: ${seen[0].body}`);
-  } finally {
-    _resetFetchForTest();
-    _resetNtfyBackoff();
-    config.ntfyTopic = origTopic;
-  }
-});
-
 
 test('the body NAMES a stalled stage, even when a bulk sibling stage swamps the totals', async () => {
   syncJob({ name: 'notif-bulk', run: async () => {} });

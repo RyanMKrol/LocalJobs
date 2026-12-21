@@ -31,6 +31,28 @@ export interface JobContext {
   rootAllowed(rootKey: string): boolean;
 }
 
+/** Something new a stage wants the owner to see on their phone. Put the content itself in it. */
+export interface Announcement {
+  title: string;
+  /** One thing per line, most important first: a very long body is cut at a line. */
+  body: string;
+  priority?: 'default' | 'high' | 'urgent';
+  /** ntfy tags (shown as emoji), comma-separated. */
+  tags?: string;
+}
+
+/** A stage's context, for the parts of a stage that announce something. */
+export interface AnnouncingContext extends JobContext {
+  /**
+   * Tell the owner something new. It is saved now and sent when the run ends, as part
+   * of the run's one push, and sent later if that push cannot go out. `record` is
+   * where the stage writes the ledger rows that say "already told": they are saved
+   * together with the message, so neither can exist without the other. It must be
+   * synchronous. Call this only when there IS something new.
+   */
+  announce(message: Announcement, record?: () => void): void;
+}
+
 /**
  * One thing a contract asserts about its artifact, worded for a NON-EXPERT
  * reader so the dashboard gate page can explain WHAT is checked without anyone
@@ -151,6 +173,12 @@ export interface JobDefinition {
    * page's Output section lists) when that is not simply the final stage.
    */
   product?: boolean;
+  /**
+   * This stage's failure still makes the run `partial`, but is left out of the push
+   * about it. For a stage that only repeats a problem another workflow has already
+   * sent a push about (vault-sync noticing that places failed).
+   */
+  quietFailure?: boolean;
   /**
    * Given what this stage recorded for an item (the `detail` of its successful
    * ledger row): does that result mean NO later stage has anything to do for the

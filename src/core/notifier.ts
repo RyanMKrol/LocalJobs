@@ -1,8 +1,6 @@
 import { config } from '../config.js';
 import { getWorkflowRun, stalledJobsInRun, workflowRunItemTally, workflowStuckCount } from '../db/store.js';
-import type { LogLevel, WorkflowRunStatus } from './types.js';
-
-type LogFn = (message: string, level?: LogLevel) => void;
+import type { WorkflowRunStatus } from './types.js';
 
 // ---------------------------------------------------------------------------
 // ntfy backoff state (module-level; resetting on daemon restart is fine)
@@ -89,7 +87,7 @@ export async function push(
 export function workflowNotificationBody(
   workflowName: string,
   workflowRunId: string,
-  status: WorkflowRunStatus,
+  status: WorkflowRunStatus | 'skipped',
 ): string {
   const run = getWorkflowRun(workflowRunId);
   const head = (run?.progress_msg?.trim() || `workflow ${status}`)
@@ -116,24 +114,6 @@ export function workflowNotificationBody(
     return head;
   }
   return `${head}\n${counts}`;
-}
-
-/** Notify on the whole workflow run finishing (aggregate), and log the outcome. */
-export async function notifyWorkflow(
-  workflowName: string,
-  workflowRunId: string,
-  status: WorkflowRunStatus,
-  log: LogFn,
-): Promise<void> {
-  const emoji = status === 'success' ? '✅' : status === 'partial' ? '⚠️' : status === 'cancelled' ? '🛑' : '❌';
-  const title = `${emoji} ${workflowName} workflow — ${status}`;
-  const body = workflowNotificationBody(workflowName, workflowRunId, status);
-  const res = await push(title, body, {
-    job: workflowName,
-    priority: status === 'success' ? 'default' : 'high',
-    tags: status === 'success' ? 'tada' : 'rotating_light',
-  });
-  log(res.ok ? `notification sent — ${title}` : `notification FAILED (${res.error}) — ${title}`, res.ok ? 'info' : 'error');
 }
 
 /**

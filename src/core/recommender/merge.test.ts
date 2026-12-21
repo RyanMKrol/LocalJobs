@@ -64,7 +64,6 @@ function makeDomain(name: string, dir: string, genreTable: Record<number, string
     },
     tmdbUrl: (tmdbId) => `https://example.test/${name}/${tmdbId}`,
     buildDigest: (recs) => ({ count: recs.length, title: `${recs.length} ${name} pick(s)`, body: recs.map((r) => r.title).join(', ') }),
-    pushJob: name,
     pushTags: name,
     reportFilename: `${name}.md`,
     reportHeading: `# ${name} recommendations`,

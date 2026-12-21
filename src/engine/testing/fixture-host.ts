@@ -11,7 +11,7 @@ import type { JobDefinition, WorkflowRunStatus } from '../types.js';
 export const jobs: JobDefinition[] = [];
 
 /** Every "run settled" notification the engine handed to the host, in order. */
-export const notifications: { workflow: string; workflowRunId: string; status: WorkflowRunStatus }[] = [];
+export const notifications: { workflow: string; workflowRunId: string; status: WorkflowRunStatus | 'skipped' }[] = [];
 
 export function installFixtureHost(): void {
   configureEngine({

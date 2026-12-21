@@ -78,7 +78,8 @@ How it handles trouble:
 
 - A collection fetch that errors is logged and the loop carries on. The file is still written,
   and then the stage throws, so the run fails and is retried.
-- A `/movie/{id}` fetch that errors is logged as a warning and skipped. It does not fail the run.
+- A `/movie/{id}` fetch that errors is treated the same way: the other films are still checked, then
+  the stage throws.
 - A TMDB quota stop ends the pass early with a warning, and the stage writes what it has and
   succeeds. A quota stop in pass 1 skips pass 2 entirely. Either way that run's
   `franchise-gaps.json` and report can be short until the next full run.
@@ -93,9 +94,9 @@ than copied because the maths is the same for both workflows.
 Reads the gaps, removes any the owner dismissed, and finds those with no done row in the ledger
 (job name `movie-gaps-notify`, `NOTIFY_JOB` in `stages/notify.ts`, keyed `gapKey(tmdbId)`). It
 rewrites `data/out/reports/franchise-gaps.md` (current gaps grouped by collection, new ones
-flagged) on every run. If there are new gaps it sends one push, and only after the push succeeds
-does it mark each gap `success`. A failed push throws before anything is marked, so the retry
-sends the digest again. The first run announces the whole backlog. Later runs announce only what
+flagged) on every run. If there are new gaps it announces them (`ctx.announce`), one line
+per collection with the films and their years, and marks each gap `success` in the same
+transaction. The first run announces the whole backlog. Later runs announce only what
 is new. Its inline `digest` output records how many were announced, already announced and
 dismissed. `timeoutMs` 2 minutes, `maxRetries: 3`.
 

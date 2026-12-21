@@ -7,6 +7,7 @@ import 'dotenv/config'; // load .env for config (ports, paths) and jobs
 import { config } from './config.js';
 import { startApi } from './api/server.js';
 import { startScheduler, stopScheduler } from './core/scheduler.js';
+import { startNotificationRetry, stopNotificationRetry } from './core/run-notifications.js';
 import { startRetention, stopRetention } from './engine/retention.js';
 import { jobs, workflows, services } from './workflows/registry.js';
 import { reapOrphanWorkflowRuns, reapOrphanRuns, syncJob, syncWorkflow, syncService } from './db/store.js';
@@ -31,11 +32,13 @@ function main(): void {
   startScheduler();
   startApi();
   startRetention();
+  startNotificationRetry();
 
   const shutdown = (signal: string) => {
     console.log(`[daemon] ${signal} received — shutting down`);
     stopScheduler();
     stopRetention();
+    stopNotificationRetry();
     process.exit(0);
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

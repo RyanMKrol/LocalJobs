@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { push } from '../../../core/notifier.js';
 import { ignoredItemKeys, isWorkItemDone, markWorkItem } from '../../../db/store.js';
-import type { JobContext } from '../../../engine/index.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
 import type { SeasonsDigest } from '../contracts.js';
 import { plexConfig } from '../config.js';
 import { ensureDirs, formatSeasonRanges } from '../lib.js';
@@ -23,23 +22,18 @@ interface NewShow {
   seasons: number[];
 }
 
-/** Build the single digest push: title carries the count, body the show list. */
+/** Build the digest: the title carries the count, the body one show per line. */
 export function buildDigest(newShows: NewShow[]): { count: number; title: string; body: string } {
   const count = newShows.reduce((n, s) => n + s.seasons.length, 0);
   const lines = newShows.map((s) => `${s.title} ${formatSeasonRanges(s.seasons)}`);
   return {
     count,
     title: `📺 ${count} new season${count === 1 ? '' : 's'} available`,
-    body: lines.join(', '),
+    body: lines.join('\n'),
   };
 }
 
-/** A push function shaped like core/notifier `push` (injectable for tests). */
-export type PushFn = typeof push;
-
 export interface NotifyOpts {
-  /** Override the digest push (tests). Defaults to the real `push`. */
-  push?: PushFn;
   /** Override "now" (tests). Defaults to a fresh Date. */
   now?: Date;
   /** Override the missing-seasons file path (tests). */
@@ -48,8 +42,8 @@ export interface NotifyOpts {
 
 /**
  * Stage 3 — gather every (show, complete-missing-season) pair, find the ones NOT
- * already in the "notified" ledger, send ONE digest push of the newly-detected
- * seasons, then mark each notified pair done so it's never repeated. Also writes a
+ * already in the "notified" ledger, announce the newly-detected
+ * seasons in one message, and mark each pair done so it's never repeated. Also writes a
  * markdown report (recorded as the ledger items' `detail.markdown`, T110). FIRST
  * run = one big digest of the whole backlog; if nothing is new, sends nothing.
  *
@@ -57,9 +51,8 @@ export interface NotifyOpts {
  * writes it. A row is recorded only for a (show, season) pair that was announced,
  * so an "up to date" show never has one.
  */
-export async function runNotify(ctx: JobContext, opts: NotifyOpts = {}): Promise<SeasonsDigest> {
+export async function runNotify(ctx: AnnouncingContext, opts: NotifyOpts = {}): Promise<SeasonsDigest> {
   ensureDirs();
-  const pushFn = opts.push ?? push;
   const now = opts.now ?? new Date();
   const missingFile = opts.missingFile ?? plexConfig.missingOut;
 
@@ -90,28 +83,22 @@ export async function runNotify(ctx: JobContext, opts: NotifyOpts = {}): Promise
 
   if (totalNew === 0) {
     ctx.progress(100, 'nothing new to notify');
-    ctx.log('Nothing new — no digest sent. ✓');
+    ctx.log('Nothing new to announce. ✓');
     return { announced: 0, alreadyAnnounced: alreadyKnown, titles: [] };
   }
 
-  // Send ONE digest, then record each notified pair so it never repeats.
+  // One announcement, saved together with a ledger row per pair so it never repeats.
   const digest = buildDigest(newShows);
-  ctx.log(`Digest: ${digest.title} — ${digest.body}`);
-  const res = await pushFn(digest.title, digest.body, { job: 'plex', tags: 'tv', priority: 'default' });
-  if (!res.ok) {
-    ctx.log(`digest push FAILED (${res.error}) — NOT marking ${totalNew} season(s) notified, so they're retried next run.`, 'error');
-    throw new Error(`Digest push failed — ${res.error}`);
-  }
-  ctx.log(`digest push sent — ${digest.title}`);
-
-  for (const s of newShows) {
-    for (const season of s.seasons) {
-      markWorkItem(NOTIFY_JOB, pairKey(s.tmdbId, season), 'success', {
-        rootKey: String(s.tmdbId),
-        detail: { name: `${s.title} S${season}`, markdown: reportPath },
-      });
+  ctx.announce({ title: digest.title, body: digest.body, tags: 'tv' }, () => {
+    for (const s of newShows) {
+      for (const season of s.seasons) {
+        markWorkItem(NOTIFY_JOB, pairKey(s.tmdbId, season), 'success', {
+          rootKey: String(s.tmdbId),
+          detail: { name: `${s.title} S${season}`, markdown: reportPath },
+        });
+      }
     }
-  }
+  });
 
   ctx.progress(100, `${totalNew} new season(s) notified`);
   ctx.log(`Marked ${totalNew} (show, season) pair(s) notified.`);

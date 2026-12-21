@@ -1,13 +1,14 @@
 // Behavioural tests for the guard scan: NO live Plex, NO real pushes. An
-// injected plexFetch serves synthetic section listings and an injected push
-// captures alerts. The data dir + DB are auto-redirected to scratch under test
+// injected plexFetch serves synthetic section listings and the test context
+// captures what is announced. The data dir + DB are auto-redirected to scratch under test
 // (resolveWorkflowDataDir / the test DB guard). The tests assert the core
 // write-ordering invariant: the baseline snapshot is only overwritten after
 // the alert path settles.
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { existsSync, rmSync } from 'node:fs';
-import type { JobContext, LogLevel } from '../../../core/types.js';
+import type { Announcement, AnnouncingContext } from '../../../engine/index.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
 import { registerService } from '../../../core/services.js';
 import { isWorkItemDone, markWorkItem } from '../../../db/store.js';
 import { plexLibraryGuardConfig } from '../config.js';
@@ -18,17 +19,8 @@ import { readJsonFile } from '../../../engine/fsjson.js';
 
 const GB = 1024 ** 3;
 
-function fakeCtx(): JobContext & { logs: Array<{ message: string; level?: LogLevel }> } {
-  const logs: Array<{ message: string; level?: LogLevel }> = [];
-  return {
-    logs,
-    log(message: string, level?: LogLevel) {
-      logs.push({ message, level });
-    },
-    progress() {},
-    selectedRoots: () => null,
-    rootAllowed: () => true,
-  };
+function fakeCtx(announced: Announcement[] = []): AnnouncingContext {
+  return announcingContext(announced);
 }
 
 function movie(n: number, sizeGb = 1): GuardMovieMeta {
@@ -49,16 +41,6 @@ function fakePlex(movies: GuardMovieMeta[], episodes: GuardEpisodeMeta[]) {
   return { fetch, callsByPath };
 }
 
-/** A push recorder; set `ok = false` to simulate ntfy failure. */
-function fakePush(ok = true) {
-  const calls: Array<{ title: string; body: string; opts: Record<string, unknown> }> = [];
-  const push = async (title: string, body: string, opts: Record<string, unknown> = {}) => {
-    calls.push({ title, body, opts });
-    return ok ? { ok: true as const } : { ok: false as const, error: 'ntfy down' };
-  };
-  return { push, calls };
-}
-
 registerService({ name: 'plex', category: 'api' });
 
 describe('runScan (plex-library-guard)', () => {
@@ -69,10 +51,10 @@ describe('runScan (plex-library-guard)', () => {
 
   it('first run seeds the baseline, sends no push, records the day ledger row', async () => {
     const { fetch } = fakePlex([movie(1), movie(2)], [episode(1)]);
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
     const now = new Date('2026-08-01T10:30:00Z');
 
-    await runScan(fakeCtx(), { now, plexFetch: fetch, push });
+    await runScan(fakeCtx(calls), { now, plexFetch: fetch });
 
     assert.equal(calls.length, 0, 'seeding run never alerts');
     const snap = readSnapshot(plexLibraryGuardConfig.snapshotOut);
@@ -86,10 +68,10 @@ describe('runScan (plex-library-guard)', () => {
 
   it('an unchanged library sends no push and advances the baseline', async () => {
     const { fetch } = fakePlex([movie(1)], [episode(1)]);
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
 
-    await runScan(fakeCtx(), { now: new Date('2026-08-02T10:30:00Z'), plexFetch: fetch, push });
-    await runScan(fakeCtx(), { now: new Date('2026-08-03T10:30:00Z'), plexFetch: fetch, push });
+    await runScan(fakeCtx(calls), { now: new Date('2026-08-02T10:30:00Z'), plexFetch: fetch });
+    await runScan(fakeCtx(calls), { now: new Date('2026-08-03T10:30:00Z'), plexFetch: fetch });
 
     assert.equal(calls.length, 0);
     const snap = readSnapshot(plexLibraryGuardConfig.snapshotOut);
@@ -98,51 +80,48 @@ describe('runScan (plex-library-guard)', () => {
 
   it('a deleted file sends ONE urgent push naming it, marks the alert ledger, and overwrites the baseline', async () => {
     const before = fakePlex([movie(1), movie(2)], [episode(1)]);
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
     const seedNow = new Date('2026-08-04T10:30:00Z');
-    await runScan(fakeCtx(), { now: seedNow, plexFetch: before.fetch, push });
+    await runScan(fakeCtx(calls), { now: seedNow, plexFetch: before.fetch });
 
     const after = fakePlex([movie(1)], [episode(1)]); // movie 2 deleted
-    await runScan(fakeCtx(), { now: new Date('2026-08-05T10:30:00Z'), plexFetch: after.fetch, push });
+    await runScan(fakeCtx(calls), { now: new Date('2026-08-05T10:30:00Z'), plexFetch: after.fetch });
 
     assert.equal(calls.length, 1, 'exactly one combined alert');
     assert.match(calls[0].title, /1 file\(s\) missing/);
     assert.ok(calls[0].body.includes('Movie 2 (2020)'), 'push names the missing title');
-    assert.equal(calls[0].opts.priority, 'urgent');
+    assert.equal(calls[0].priority, 'urgent');
     assert.equal(isWorkItemDone(ALERT_JOB, seedNow.toISOString(), 1), true, 'alert ledger keyed by the previous baseline');
     const snap = readSnapshot(plexLibraryGuardConfig.snapshotOut);
     assert.equal(snap?.fileCount, 2, 'baseline overwritten after the successful alert');
   });
 
-  it('a failed push throws AND leaves the baseline untouched, so the retry re-alerts', async () => {
+  it('an alert that cannot be saved throws AND leaves the baseline untouched, so the retry re-alerts', async () => {
     const before = fakePlex([movie(1), movie(2)], [episode(1)]);
-    const okPush = fakePush();
     const seedNow = new Date('2026-08-06T10:30:00Z');
-    await runScan(fakeCtx(), { now: seedNow, plexFetch: before.fetch, push: okPush.push });
+    await runScan(fakeCtx(), { now: seedNow, plexFetch: before.fetch });
 
     const after = fakePlex([movie(1)], [episode(1)]);
-    const badPush = fakePush(false);
     await assert.rejects(
-      () => runScan(fakeCtx(), { now: new Date('2026-08-07T10:30:00Z'), plexFetch: after.fetch, push: badPush.push }),
-      /Guard alert push failed/,
+      () => runScan(announcingContext([], { fails: true }), { now: new Date('2026-08-07T10:30:00Z'), plexFetch: after.fetch }),
+      /could not save the announcement/,
     );
 
-    assert.equal(badPush.calls.length, 1, 'the push was attempted');
     const snap = readSnapshot(plexLibraryGuardConfig.snapshotOut);
-    assert.equal(snap?.generatedAt, seedNow.toISOString(), 'baseline NOT overwritten on push failure');
+    assert.equal(snap?.generatedAt, seedNow.toISOString(), 'baseline NOT overwritten');
     assert.equal(isWorkItemDone(ALERT_JOB, seedNow.toISOString(), 1), false, 'alert not marked sent');
   });
 
   it('an already-alerted baseline is not re-pushed, but the baseline still advances', async () => {
     const before = fakePlex([movie(1), movie(2)], [episode(1)]);
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
     const seedNow = new Date('2026-08-08T10:30:00Z');
-    await runScan(fakeCtx(), { now: seedNow, plexFetch: before.fetch, push });
+    await runScan(fakeCtx(calls), { now: seedNow, plexFetch: before.fetch });
     markWorkItem(ALERT_JOB, seedNow.toISOString(), 'success', { detail: { name: 'pre-marked (simulates a crash after push)' } });
 
     const after = fakePlex([movie(1)], [episode(1)]);
     const runNow = new Date('2026-08-09T10:30:00Z');
-    await runScan(fakeCtx(), { now: runNow, plexFetch: after.fetch, push });
+    await runScan(fakeCtx(calls), { now: runNow, plexFetch: after.fetch });
 
     assert.equal(calls.length, 0, 'no duplicate push for the same baseline');
     const snap = readSnapshot(plexLibraryGuardConfig.snapshotOut);
@@ -151,9 +130,9 @@ describe('runScan (plex-library-guard)', () => {
 
   it('an empty movie read throws before writing anything', async () => {
     const { fetch } = fakePlex([], [episode(1)]);
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
 
-    await assert.rejects(() => runScan(fakeCtx(), { now: new Date('2026-08-10T10:30:00Z'), plexFetch: fetch, push }), /Empty Plex read/);
+    await assert.rejects(() => runScan(fakeCtx(calls), { now: new Date('2026-08-10T10:30:00Z'), plexFetch: fetch }), /Empty Plex read/);
 
     assert.equal(calls.length, 0);
     assert.equal(existsSync(plexLibraryGuardConfig.snapshotOut), false, 'no snapshot written');
@@ -163,13 +142,13 @@ describe('runScan (plex-library-guard)', () => {
   it('a suspected partial read (>50% missing) still alerts but preserves the baseline and fails the run', async () => {
     const movies = Array.from({ length: 11 }, (_, i) => movie(i + 1));
     const before = fakePlex(movies, [episode(1)]); // 12 files
-    const { push, calls } = fakePush();
+    const calls: Announcement[] = [];
     const seedNow = new Date('2026-08-11T10:30:00Z');
-    await runScan(fakeCtx(), { now: seedNow, plexFetch: before.fetch, push });
+    await runScan(fakeCtx(calls), { now: seedNow, plexFetch: before.fetch });
 
     const after = fakePlex([movie(1), movie(2)], [episode(1)]); // 9/12 missing = 75%
     await assert.rejects(
-      () => runScan(fakeCtx(), { now: new Date('2026-08-12T10:30:00Z'), plexFetch: after.fetch, push }),
+      () => runScan(fakeCtx(calls), { now: new Date('2026-08-12T10:30:00Z'), plexFetch: after.fetch }),
       /Suspected partial Plex read/,
     );
 
@@ -182,10 +161,9 @@ describe('runScan (plex-library-guard)', () => {
 
   it('reads are LIVE: two runs both hit Plex (cache opt-out, inverse of the space-saver cache test)', async () => {
     const { fetch, callsByPath } = fakePlex([movie(1)], [episode(1)]);
-    const { push } = fakePush();
 
-    await runScan(fakeCtx(), { now: new Date('2026-08-13T09:00:00Z'), plexFetch: fetch, push });
-    await runScan(fakeCtx(), { now: new Date('2026-08-13T10:00:00Z'), plexFetch: fetch, push });
+    await runScan(fakeCtx(), { now: new Date('2026-08-13T09:00:00Z'), plexFetch: fetch });
+    await runScan(fakeCtx(), { now: new Date('2026-08-13T10:00:00Z'), plexFetch: fetch });
 
     assert.equal(callsByPath.size, 2, 'two distinct Plex paths (movies + episodes)');
     for (const [path, count] of callsByPath) {

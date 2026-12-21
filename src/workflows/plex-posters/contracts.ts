@@ -80,10 +80,10 @@ export interface AlertDigest {
   reason: string;
 }
 
-/** Whether a push was sent, and why or why not. */
+/** Whether the owner was told, and why or why not. */
 export const alertDigest = inlineArtifact<AlertDigest>({
   key: 'plex-poster-alert',
-  description: 'Whether this backup raised an alert: sent whenever any poster in a looked-after library changed since the previous snapshot.',
+  description: 'Whether this backup raised an alert: it does whenever any poster in a looked-after library changed since the previous snapshot.',
   check: (v) => fromChecks([{ label: 'Says whether it alerted', ok: typeof v?.alerted === 'boolean', actual: String(v?.alerted) }]),
-  summary: (v) => (v.alerted ? `alert sent: ${v.reason}` : `no alert: ${v.reason}`),
+  summary: (v) => (v.alerted ? `alert raised: ${v.reason}` : `no alert: ${v.reason}`),
 });

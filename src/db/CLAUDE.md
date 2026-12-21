@@ -23,6 +23,7 @@ site.
 | `store/services.ts` | Service definitions, the rate and quota meter, consumers, the response cache |
 | `store/spotify.ts` | The Spotify play log (`spotify_plays`) |
 | `store/admin.ts` | The stale-override audit, output reset, definition deletes, run-history and log retention, deleting a display-only ledger |
+| `store/notifications.ts` | What stages announced and which pushes are still to be sent, the problem each workflow was last pushed about |
 | `store/artifacts.ts` | `run_inputs` and `run_artifacts`: what each stage was handed and committed, per run |
 
 ### A transaction that reads before it writes must be `.immediate()`
@@ -77,8 +78,10 @@ look at or change the live `data/jobs.db` must be run from the main checkout.
 `jobs`, `runs`, `run_logs`, `work_items` (with `root_key` / `parent_key` lineage),
 `work_item_runs`, `run_artifacts`, `run_inputs`, `job_usage`, `workflows`, `workflow_jobs`,
 `workflow_runs` (with `run_limit`, `selected_roots`, `resumed_from`), `workflow_run_logs`,
-`services`, `service_usage`, `service_consumers`, `service_cache`, `spotify_plays` (the one table that
-holds a workflow's own data: it cannot be rebuilt, so no reset or retention sweep may touch it).
+`notifications` (messages saved before they are sent), `workflow_problems` (one row per workflow
+with an unfixed problem), `services`, `service_usage`, `service_consumers`, `service_cache`,
+`spotify_plays` (the one table that holds a workflow's own data: it cannot be rebuilt, so no reset
+or retention sweep may touch it).
 
 ## Who writes what
 
@@ -288,7 +291,8 @@ lock for a minute or two): `sqlite3 data/jobs.db 'PRAGMA busy_timeout=60000; VAC
 ## Resetting a workflow's output
 
 `resetWorkflowOutput` clears `work_items`, `work_item_runs`, `run_logs`, `runs`,
-`workflow_run_logs`, `workflow_runs`, `run_artifacts` and `run_inputs` for one workflow. It uses
+`workflow_run_logs`, `workflow_runs`, `run_artifacts`, `run_inputs`, `notifications` and
+`workflow_problems` for one workflow. It uses
 subquery deletes (`DELETE … WHERE run_id IN (SELECT id FROM runs WHERE job_name IN (…))`) to stay
 under SQLite's 999-variable limit. It keeps the definition tables (`workflows`, `jobs`,
 `workflow_jobs`), every user-owned setting and override, and `service_usage` (lifetime call counts
