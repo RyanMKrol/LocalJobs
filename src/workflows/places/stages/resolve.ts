@@ -70,9 +70,13 @@ export async function runResolve(ctx: JobContext): Promise<ResolvedFile> {
     ctx.log(`PLACES_RESOLVE_LIMIT=${resolveConfig.limit} — capping this run to ${todo.length}`, 'warn');
   }
 
+  const totals = () => resolverTotals(
+    resolvable.map((p) => p.cid!), resolved, (cid) => isWorkItemDone(JOB_NAME, cid, resolveConfig.maxAttempts),
+  );
   if (todo.length === 0) {
-    ctx.progress(100, 'nothing to do — all CIDs already resolved');
-    ctx.log('Nothing to resolve — all CIDs already resolved. Done.');
+    const t = totals();
+    ctx.progress(100, `nothing to do: ${t.success}/${t.total} resolved, ${t.gaveUp} given up`);
+    ctx.log(`Nothing to resolve: ${t.success}/${t.total} resolved, ${t.gaveUp} given up. Done.`);
     return persist(resolved);
   }
   if (!cap0.allowed) {
@@ -148,11 +152,7 @@ export async function runResolve(ctx: JobContext): Promise<ResolvedFile> {
 
   ctx.progress(100, `resolved ${counts.success}, failed ${counts.mismatch + counts.no_place_id + counts.error}`);
   const file = persist(resolved);
-  const totalSuccess = Object.values(resolved).filter((r) => r.status === 'success').length;
-  const stuck = Object.values(resolved).filter(
-    (r) => r.status !== 'success' && r.attempts >= resolveConfig.maxAttempts,
-  ).length;
-  const remaining = resolvable.length - totalSuccess - stuck;
+  const { success: totalSuccess, gaveUp: stuck, remaining } = totals();
   ctx.log('');
   ctx.log('═══════════════ RESOLVER SUMMARY ═══════════════');
   ctx.log(`This run attempted:   ${todo.length}`);
@@ -171,6 +171,22 @@ export async function runResolve(ctx: JobContext): Promise<ResolvedFile> {
     throw new Error(`${failedThisRun}/${todo.length} place(s) failed to resolve this run — see logs above`);
   }
   return file;
+}
+
+/**
+ * How far the resolver has got with the places in the CURRENT export. resolved.json
+ * is cumulative and still holds places the owner has since removed from their
+ * lists, so counting its entries gave totals like "2124/2109 resolved, -34 to do".
+ * `isDone` is the ledger's answer: a place it calls done with no success was given up.
+ */
+export function resolverTotals(
+  cids: string[],
+  resolved: Record<string, Pick<ResolvedPlace, 'status'>>,
+  isDone: (cid: string) => boolean,
+): { total: number; success: number; gaveUp: number; remaining: number } {
+  const unresolved = cids.filter((cid) => resolved[cid]?.status !== 'success');
+  const gaveUp = unresolved.filter(isDone).length;
+  return { total: cids.length, success: cids.length - unresolved.length, gaveUp, remaining: unresolved.length - gaveUp };
 }
 
 /** Resolve a single CID by loading its Maps page and reading the place_id. */

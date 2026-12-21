@@ -14,6 +14,7 @@ workflow.
 | `notifier.ts` | Sends a push through ntfy, plus a macOS notification |
 | `scheduler.ts` | croner triggers for scheduled workflows |
 | `quiet-hours.ts` | The rule that a long workflow is scheduled inside the quiet hours |
+| `log-timestamps.ts` | Puts the time (UTC) in front of every line the daemon prints. The daemon's first import, and never imported by a child process, whose stdout is JSON lines. An error Node prints itself while loading has no time |
 | `recommender/` | The stages the film and TV recommender workflows share (see `src/workflows/movies/CLAUDE.md` and `tv-recs/CLAUDE.md`) |
 | `dates.ts` | Date helpers |
 | `types.ts` | Re-exports the engine's types and defines `ServiceDefinition` |

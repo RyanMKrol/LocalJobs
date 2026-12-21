@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { callService } from '../../../core/services.js';
 import { plexGetBinary } from '../../../core/plex-client.js';
 import { readJsonFile, writeJsonFile, type JobContext } from '../../../engine/index.js';
-import { assertArchiveReady, label, listArchiveImages, mapPool, readManifest, storeImage } from '../lib.js';
+import { archiveStep, assertArchiveReady, label, listArchiveImages, mapPool, readManifest, storeImage } from '../lib.js';
 import type { FetchCounts, FetchError, PosterItemWithImage, PosterList, PosterSet, StoredImage } from '../types.js';
 
 /** Download one poster by its Plex path. Injectable so tests need no Plex. */
@@ -47,14 +47,14 @@ export async function runFetch(ctx: JobContext, list: PosterList, opts: FetchOpt
   const concurrency = opts.concurrency ?? 4;
   ctx.log(`plex-posters-fetch starting: ${list.items.length} title(s), archive at ${archiveDir || '(not set)'}, ${concurrency} download(s) at a time`);
 
-  await callService('fs', async () => assertArchiveReady(archiveDir));
-  const archived = await callService('fs', async () => listArchiveImages(archiveDir));
+  await archiveStep(ctx, 'checking that the share is mounted', () => assertArchiveReady(archiveDir));
+  const archived = await archiveStep(ctx, 'listing the images', () => listArchiveImages(archiveDir));
   ctx.log(`The archive holds ${archived.size} image(s)`);
 
   // What is already known: the archive's latest snapshot first, then the local
   // index over it (it is newer, and has what a failed attempt downloaded).
   const index: PosterIndex = {};
-  const latest = await callService('fs', async () => readManifest(join(archiveDir, 'latest.json')));
+  const latest = await archiveStep(ctx, 'reading latest.json', () => readManifest(join(archiveDir, 'latest.json')));
   for (const item of latest?.items ?? []) if (item.thumb && item.image) index[item.thumb] = item.image;
   const fromLatest = Object.keys(index).length;
   const local = existsSync(indexFile) ? readJsonFile<PosterIndex>(indexFile, {}) : {};

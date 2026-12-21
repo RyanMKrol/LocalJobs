@@ -176,6 +176,10 @@ Plex is reached through the shared client (`src/core/plex-client.ts`: `plexGet` 
 writes of the archive go through the `fs` service. Credentials are the usual `PLEX_HOST` and
 `PLEX_API_TOKEN`.
 
+Fetch and record do each archive step through `archiveStep` (`lib.ts`), which logs a line before the
+step starts and how long it took. If the share hangs and the stage is killed at its limit, the last
+line of the log names the step.
+
 Stage limits: list 15 minutes, 3 retries. Fetch 2 hours, 2 retries (a first run into an empty
 archive downloads every poster). Record 10 minutes, 2 retries. Alert 1 minute, 1 retry.
 
@@ -188,7 +192,7 @@ The schedule sits after the nightly Plex-heavy runs and fifteen minutes after `m
 - `contracts.ts`: the four artifact types.
 - `config.ts`: paths and settings. `types.ts`: the records and the manifest format.
 - `lib.ts`: the archive's file handling (`assertArchiveReady`, `storeImage`,
-  `listArchiveImages`, `readManifest`) and the comparison (`identityKey`, `diffSnapshots`).
+  `listArchiveImages`, `readManifest`, `archiveStep`) and the comparison (`identityKey`, `diffSnapshots`).
 - `stages/`: `list`, `fetch`, `record`, `alert`, each a `.job.ts` and its implementation.
 - `plex-posters.test.ts`: the helpers and all four stages against a fake Plex and a temp folder.
 - `scripts/plex-posters-restore.ts` and its test, at the repo root.

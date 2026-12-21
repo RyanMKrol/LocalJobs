@@ -22,7 +22,7 @@ site.
 | `store/workflows.ts` | Workflow definitions, workflow runs, the progress roll-up, framework logs |
 | `store/services.ts` | Service definitions, the rate and quota meter, consumers, the response cache |
 | `store/spotify.ts` | The Spotify play log (`spotify_plays`) |
-| `store/admin.ts` | The stale-override audit, output reset, definition deletes, run-history and log retention, deleting a display-only ledger |
+| `store/admin.ts` | The stale-override audit, output reset, definition deletes, every retention query, deleting a display-only ledger |
 | `store/notifications.ts` | What stages announced and which pushes are still to be sent, the problem each workflow was last pushed about |
 | `store/artifacts.ts` | `run_inputs` and `run_artifacts`: what each stage was handed and committed, per run |
 
@@ -256,8 +256,8 @@ missing-seasons notify job (`PLEX_SEASONS_JOB`, keyed `<tmdbId>::S<n>` through
 
 ## Retention
 
-Two daily sweeps run in the daemon (`src/engine/retention.ts`), one after the other. Both delete
-in 5,000-row chunks so no job is blocked for long, and both leave the runs themselves and
+Five daily sweeps run in the daemon (`src/engine/retention.ts`), one after the other. They delete
+in chunks (5,000 rows, or 500 saved responses) so no job is blocked for long, and all leave the runs themselves and
 `work_items` alone. A chunk that finds the database locked waits and tries again (`withLockRetry`),
 so a job or a manual script holding the write lock does not end the sweep for the day.
 
@@ -270,9 +270,22 @@ so a job or a manual script holding the write lock does not end the sweep for th
   `LOCALJOBS_LOG_KEEP_DAYS` (42, six weeks) ago are removed, always keeping the logs of each
   workflow's most recent `LOCALJOBS_LOG_KEEP_RUNS` (5) runs. `run_logs` grew by about a million
   lines a month and had reached 6.5 million before this existed.
+- **Unchanged item rows** (`runsForUnchangedPrune`, `pruneUnchangedItemsChunk`). `work_item_runs`
+  rows with `changed = 0` are removed for runs that started more than
+  `LOCALJOBS_UNCHANGED_ITEM_KEEP_DAYS` (7) ago, except each workflow's newest 3 runs. The
+  library-wide Plex stages re-record every file every run, and no page lists those rows. Items a
+  run changed, failed or skipped stay, and so do rows that name an upstream item. Rows from before
+  10 November 2026 have no `changed` value, cannot be told apart, and go at 90 days.
+- **Service call counts** (`pruneServiceUsageChunk`). `service_usage` rows older than
+  `LOCALJOBS_SERVICE_USAGE_KEEP_DAYS` (62). Never less than 32 days is kept, because the monthly
+  spend caps are enforced by counting this month's rows.
+- **Saved responses** (`expiredServiceCacheRows`, `deleteServiceCacheRows`). `service_cache` rows
+  older than `LOCALJOBS_SERVICE_CACHE_KEEP_DAYS` (2, longer than the longest cache lifetime of 22
+  hours). A paid service's responses are never removed.
 
-So an old run keeps its status, stages, timings and recorded errors. It loses its Inputs &
-Outputs lists after 90 days and its line-by-line log after six weeks.
+So an old run keeps its status, stages, timings and recorded errors. Its page stops counting the
+items it re-recorded unchanged after 7 days. It loses its line-by-line log after six weeks and its
+Inputs & Outputs lists after 90 days.
 
 Deleting rows frees pages inside the file for reuse; it does not shrink `data/jobs.db`. To give
 the space back to the disk, run `VACUUM` by hand while no workflow is running (it holds the write
@@ -295,8 +308,8 @@ lock for a minute or two): `sqlite3 data/jobs.db 'PRAGMA busy_timeout=60000; VAC
 `workflow_problems` for one workflow. It uses
 subquery deletes (`DELETE … WHERE run_id IN (SELECT id FROM runs WHERE job_name IN (…))`) to stay
 under SQLite's 999-variable limit. It keeps the definition tables (`workflows`, `jobs`,
-`workflow_jobs`), every user-owned setting and override, and `service_usage` (lifetime call counts
-are never erased). The file side of the reset is in `src/api/CLAUDE.md`.
+`workflow_jobs`), every user-owned setting and override, and `service_usage` (the meter
+behind the spend caps, trimmed only by age: see "Retention"). The file side of the reset is in `src/api/CLAUDE.md`.
 
 The ledger rows are not lost: the reset endpoint reads them with `workflowLedgerRows` and writes
 them into the workflow's `data/archive/<timestamp>/ledger.json` before it calls

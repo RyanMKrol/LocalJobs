@@ -194,6 +194,19 @@ export const config = {
   logKeepRuns: Number(process.env.LOCALJOBS_LOG_KEEP_RUNS ?? 5),
 
   /**
+   * Retention for the "looked at, nothing changed" item rows of a run: kept for
+   * runs that started within this many days, and for each workflow's last 3 runs.
+   */
+  unchangedItemKeepDays: Number(process.env.LOCALJOBS_UNCHANGED_ITEM_KEEP_DAYS ?? 7),
+  /** Retention for the service call meter, in days (never less than 32: it enforces monthly caps). */
+  serviceUsageKeepDays: Number(process.env.LOCALJOBS_SERVICE_USAGE_KEEP_DAYS ?? 62),
+  /**
+   * Retention for saved responses of free services, in days. Must be longer than
+   * the longest cache lifetime (22 hours). Paid services' responses are never removed.
+   */
+  serviceCacheKeepDays: Number(process.env.LOCALJOBS_SERVICE_CACHE_KEEP_DAYS ?? 2),
+
+  /**
    * The quiet hours, "HH:MM-HH:MM" in local time: the part of the night set aside
    * for long workflows, when nobody is expected to restart the daemon. A workflow
    * that declares `expectedMinutes` of 15 or more must be scheduled to start and

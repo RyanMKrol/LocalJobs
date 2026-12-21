@@ -13,6 +13,8 @@
 import crypto from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { callService } from '../../core/services.js';
+import type { JobContext } from '../../engine/index.js';
 import type { ChangeReason, PosterItem, PosterItemWithImage, SnapshotManifest, StoredImage } from './types.js';
 
 export const ARCHIVE_MARKER = '.plex-poster-archive';
@@ -184,4 +186,23 @@ export async function mapPool<T>(list: T[], concurrency: number, fn: (value: T, 
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, list.length)) }, worker));
+}
+
+/**
+ * Do one step against the archive's network share, logging when it starts and how
+ * long it took. The start line is what matters: when the share hangs and the stage
+ * is killed at its time limit, the last line in the log names the step it was on.
+ */
+export async function archiveStep<T>(ctx: Pick<JobContext, 'log'>, what: string, work: () => T): Promise<T> {
+  ctx.log(`Archive: ${what}...`);
+  const started = Date.now();
+  const took = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
+  try {
+    const result = await callService('fs', async () => work());
+    ctx.log(`Archive: ${what}: done in ${took()}`);
+    return result;
+  } catch (e) {
+    ctx.log(`Archive: ${what}: failed after ${took()}: ${e instanceof Error ? e.message : e}`, 'error');
+    throw e;
+  }
 }

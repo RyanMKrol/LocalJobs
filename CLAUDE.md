@@ -81,6 +81,17 @@ If the working tree is dirty when a run starts, the loop stashes everything and 
 builds against stale state until someone notices. A full backlog sweep once sat uncommitted for a
 whole session. Treat "uncommitted" as "not durable".
 
+## Pull requests do not wait for the owner's review
+
+The owner's rule (21 December 2026): when Claude opens a pull request here, it has tested the change
+itself, so it merges the pull request itself. Do not ask for a review or wait for one.
+
+- Merge only when the checks under "Conventions" have passed, CI is green on the latest commit, and
+  there is no conflict or unanswered review comment.
+- This is about merging. It does not change what else needs the owner's go-ahead, or "Always restart
+  what you changed" below. Say in the final message whether the change is live on the Mini yet.
+- The build loop is separate: a task it runs still never merges or pushes (see the end of this file).
+
 ## Where to look for what
 
 The model:
@@ -127,9 +138,8 @@ Open as of 2026-12-20 (delete a line when it is dealt with):
 
 - `plex-poster-backup` ended `partial` on 20 December: `plex-posters-record` timed out three
   times while listing the archive folder, and directory listings on both NAS shares were slow
-  that day. No snapshot was written that week. The cause is not known.
-- One title that Plex cannot read fails `plex-language-discover`, and the retry repeats the
-  whole library walk (three times between 19 November and 16 December).
+  that day. No snapshot was written that week. The cause is not known. Both NAS stages now log
+  each archive step with its time, so the next slow run names the step.
 - Most item-loop stages still write their loop by hand; only perfumes uses `eachItem`.
 
 ## What this project is
@@ -311,9 +321,9 @@ One line per path. The area docs describe each in detail.
 | `src/engine/workflow-executor.ts`, `executor.ts`, `dag.ts` | Orchestrating a workflow run; spawning one child with timeout, retries and cancel; the DAG and gate classification |
 | `src/engine/child-main.ts`, `host.ts`, `protocol.ts`, `types.ts` | The body of the child; how the application plugs in; the child-protocol version; the engine's types |
 | `src/engine/items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | `eachItem` and `snapshotLedger`; save-then-mark; atomic JSON and file helpers; file and directory fingerprints |
-| `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trim of old per-run detail (90 days) and log lines (six weeks); fault injection |
+| `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trims of old run detail, log lines, service call counts and saved responses; fault injection |
 | `src/engine/scenarios/`, `src/engine/testing/` | Fixture workflows run end to end, and the test harness |
-| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `run-notifications.ts`, `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
+| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `run-notifications.ts`, `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `log-timestamps.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
 | `src/db/schema.sql`, `src/db/index.ts` | The fresh-database schema; the connection and migrations |
 | `src/db/store.ts`, `src/db/store/` | A barrel, and every query split by domain. See `src/db/CLAUDE.md` |
 | `src/api/server.ts` | The HTTP API: a `routes` table matched by `matchRoute`. See `src/api/CLAUDE.md` |

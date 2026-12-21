@@ -111,6 +111,20 @@ await test('resolveInputKeys returns [] when data/raw/Saved has no CSVs', async 
   });
 });
 
+await test('the overall totals count only places in the current export', async () => {
+  const { resolverTotals } = await import('./resolve.js');
+  const resolved = {
+    ok: { status: 'success' }, stuck: { status: 'error' }, retry: { status: 'no_place_id' },
+    // Taken off the owner's lists since: still in resolved.json, not counted.
+    goneOk: { status: 'success' }, goneStuck: { status: 'mismatch' },
+  } as const;
+  const done = new Set(['ok', 'stuck', 'goneOk', 'goneStuck']);
+  assert.deepEqual(
+    resolverTotals(['ok', 'stuck', 'retry', 'never-tried'], resolved, (cid) => done.has(cid)),
+    { total: 4, success: 1, gaveUp: 1, remaining: 2 },
+  );
+});
+
 await test('runResolve throws naming the failed count when some places fail to resolve this run', async () => {
   await withTmpPaths(async () => {
     const { runResolve } = await import('./resolve.js');

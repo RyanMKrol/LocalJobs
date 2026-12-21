@@ -477,3 +477,91 @@ export function pruneOldLogsChunk(opts: LogRetention = {}): { deleted: number; d
     return { deleted: stageLines + frameworkLines, done: frameworkLines < chunk };
   }).immediate();
 }
+
+// ─────────────────── Retention: unchanged item rows, usage meter, response cache ───────────────────
+
+export interface UnchangedItemRetention {
+  /** Runs that STARTED more than this many days ago are eligible. Default 7. */
+  keepDays?: number;
+  /** …unless they are among this many most recent runs of their workflow. Default 3. */
+  keepRunsPerWorkflow?: number;
+}
+
+/**
+ * The finished runs whose "looked at, nothing changed" rows may go, oldest first.
+ * The sweep reads this once and visits each run once (see `pruneUnchangedItemsChunk`),
+ * so a run with nothing to remove is not looked through again for every chunk.
+ */
+export function runsForUnchangedPrune(opts: UnchangedItemRetention = {}): string[] {
+  const keepDays = Math.max(1, opts.keepDays ?? 7);
+  const keepRuns = Math.max(1, opts.keepRunsPerWorkflow ?? 3);
+  return (db.prepare(`
+    SELECT id FROM (
+      SELECT id, status, started_at, rowid AS rid,
+             ROW_NUMBER() OVER (PARTITION BY workflow_name ORDER BY started_at DESC, rowid DESC) AS rn
+      FROM workflow_runs
+    )
+    WHERE rn > ? AND status <> 'running' AND started_at < datetime('now', ?)
+    ORDER BY started_at, rid
+  `).all(keepRuns, `-${keepDays} days`) as { id: string }[]).map((r) => r.id);
+}
+
+/**
+ * Delete ONE chunk of a run's `work_item_runs` rows that only say "this item was
+ * looked at again and came out the same". Kept: every item the run changed, failed
+ * or skipped, every row that names the upstream item it was made from, and rows
+ * from before `changed` was recorded (it is NULL there, so they cannot be told
+ * apart; they go with the rest of the run's detail in `pruneRunHistoryChunk`).
+ *
+ * Why it exists: the library-wide Plex stages re-record every file on every run.
+ * By December 2026 that was two million rows that no page lists.
+ */
+export function pruneUnchangedItemsChunk(workflowRunId: string, chunk = 5000): { deleted: number; done: boolean } {
+  const limit = Math.max(1, chunk);
+  const deleted = db.prepare(`
+    DELETE FROM work_item_runs WHERE rowid IN (
+      SELECT rowid FROM work_item_runs
+      WHERE workflow_run_id = ? AND changed = 0 AND status = 'success' AND input_job IS NULL
+      LIMIT ?
+    )
+  `).run(workflowRunId, limit).changes;
+  return { deleted, done: deleted < limit };
+}
+
+/** The meter must always cover the whole current month, or a monthly cap could be exceeded. */
+const MIN_USAGE_KEEP_DAYS = 32;
+
+/**
+ * Delete ONE chunk of old `service_usage` rows (one per call to a service). The
+ * meter is only ever read for the last minute, today and this month, so rows are
+ * never removed before they are 32 days old, whatever is asked for.
+ */
+export function pruneServiceUsageChunk(opts: { keepDays?: number; chunk?: number } = {}): { deleted: number; done: boolean } {
+  const keepDays = Math.max(MIN_USAGE_KEEP_DAYS, opts.keepDays ?? 62);
+  const chunk = Math.max(1, opts.chunk ?? 5000);
+  const deleted = db.prepare(`
+    DELETE FROM service_usage WHERE id IN (
+      SELECT id FROM service_usage WHERE ts < datetime('now', ?) ORDER BY id LIMIT ?
+    )
+  `).run(`-${keepDays} days`, chunk).changes;
+  return { deleted, done: deleted < chunk };
+}
+
+/**
+ * The rowids of the saved service responses last written before `cutoffIso`. The
+ * responses of a PAID service are never included: they cost money to get again.
+ * Read once per sweep, outside any write, because finding them means reading the
+ * whole table.
+ */
+export function expiredServiceCacheRows(cutoffIso: string): number[] {
+  return (db.prepare(`
+    SELECT rowid AS id FROM service_cache
+    WHERE cached_at < ? AND service_name NOT IN (SELECT name FROM services WHERE paid = 1)
+  `).all(cutoffIso) as { id: number }[]).map((r) => r.id);
+}
+
+/** Delete these saved responses, leaving any that was refreshed since they were listed. */
+export function deleteServiceCacheRows(rowids: number[], cutoffIso: string): number {
+  const del = db.prepare('DELETE FROM service_cache WHERE rowid = ? AND cached_at < ?');
+  return db.transaction((): number => rowids.reduce((n, id) => n + del.run(id, cutoffIso).changes, 0)).immediate();
+}

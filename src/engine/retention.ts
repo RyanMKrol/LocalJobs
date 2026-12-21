@@ -1,13 +1,20 @@
-// Background retention sweep: trims the per-run I/O detail of old workflow runs and
-// the log lines of old runs (see `pruneRunHistoryChunk` and `pruneOldLogsChunk` in
-// the store for exactly what is and is not kept).
+// Background retention sweeps: trim the per-run I/O detail and log lines of old
+// workflow runs, item rows that recorded no change, old service call counts and
+// expired service responses (see the prune functions in `src/db/store/admin.ts` for
+// exactly what is and is not kept).
 // Started once by the daemon; never run by a child job process.
 import { config } from '../config.js';
-import { pruneOldLogsChunk, pruneRunHistoryChunk } from '../db/store.js';
+import {
+  deleteServiceCacheRows, expiredServiceCacheRows, pruneOldLogsChunk, pruneRunHistoryChunk,
+  pruneServiceUsageChunk, pruneUnchangedItemsChunk, runsForUnchangedPrune,
+} from '../db/store.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Pause between chunks, so a long sweep never holds the write lock back to back. */
 const CHUNK_GAP_MS = 100;
+const gap = () => new Promise((r) => setTimeout(r, CHUNK_GAP_MS));
+/** Saved responses can be large, so fewer go in one write than the 5,000 small rows used elsewhere. */
+const CACHE_CHUNK = 500;
 
 let timer: NodeJS.Timeout | null = null;
 let stopped = false;
@@ -78,6 +85,60 @@ export async function sweepOldLogs(log: (m: string) => void = () => {}): Promise
 }
 
 /**
+ * Remove the "looked at, nothing changed" item rows of runs older than a week. Each
+ * run is visited once. Resolves with rows deleted.
+ */
+export async function sweepUnchangedItems(log: (m: string) => void = () => {}): Promise<number> {
+  let total = 0;
+  for (const runId of runsForUnchangedPrune({ keepDays: config.unchangedItemKeepDays })) {
+    for (;;) {
+      if (stopped) return total;
+      const { deleted, done } = await withLockRetry(() => pruneUnchangedItemsChunk(runId));
+      total += deleted;
+      if (deleted > 0) await gap();
+      else await new Promise((r) => setImmediate(r));
+      if (done) break;
+    }
+  }
+  if (total > 0) {
+    log(
+      `[retention] removed ${total} unchanged-item row(s) from workflow runs older than ${config.unchangedItemKeepDays} days ` +
+        '(items a run changed, failed or skipped are kept)',
+    );
+  }
+  return total;
+}
+
+/** Remove old rows of the service call meter. Resolves with rows deleted. */
+export async function sweepServiceUsage(log: (m: string) => void = () => {}): Promise<number> {
+  let total = 0;
+  for (;;) {
+    if (stopped) break;
+    const { deleted, done } = await withLockRetry(() => pruneServiceUsageChunk({ keepDays: config.serviceUsageKeepDays }));
+    total += deleted;
+    if (done) break;
+    await gap();
+  }
+  if (total > 0) log(`[retention] removed ${total} service call record(s) older than ${config.serviceUsageKeepDays} days`);
+  return total;
+}
+
+/** Remove expired responses of free services. Resolves with rows deleted. */
+export async function sweepServiceCache(log: (m: string) => void = () => {}): Promise<number> {
+  const cutoff = new Date(Date.now() - Math.max(1, config.serviceCacheKeepDays) * DAY_MS).toISOString();
+  const rows = expiredServiceCacheRows(cutoff);
+  let total = 0;
+  for (let i = 0; i < rows.length && !stopped; i += CACHE_CHUNK) {
+    total += await withLockRetry(() => deleteServiceCacheRows(rows.slice(i, i + CACHE_CHUNK), cutoff));
+    await gap();
+  }
+  if (total > 0) {
+    log(`[retention] removed ${total} saved service response(s) older than ${config.serviceCacheKeepDays} day(s) (paid services' responses are kept)`);
+  }
+  return total;
+}
+
+/**
  * Start the retention loop: a first sweep shortly after startup, then one a day.
  * A sweep that throws is logged and retried at the next tick; it never takes the
  * daemon down.
@@ -92,6 +153,12 @@ export function startRetention(log: (m: string) => void = console.log): void {
       .catch(failed('run-history'))
       .then(() => sweepOldLogs(log))
       .catch(failed('log'))
+      .then(() => sweepUnchangedItems(log))
+      .catch(failed('unchanged-item'))
+      .then(() => sweepServiceUsage(log))
+      .catch(failed('service-usage'))
+      .then(() => sweepServiceCache(log))
+      .catch(failed('service-cache'))
       .finally(() => {
         if (!stopped) timer = setTimeout(tick, DAY_MS);
         timer?.unref();
