@@ -51,6 +51,25 @@ because the vault sits on a default-macOS (case-insensitive) filesystem where tw
 differing only in case are the same file (found live: two reviews of the same film differing
 only in the case of "of" silently overwrote each other before this).
 
+## The status file (`<vault>/.sync-status.json`)
+
+Copying only what sources finished means a source that fails every night (places on
+exhausted Gemini credits, Nov to Dec 2026) still leaves vault-sync green. So every run, failed
+ones included, ends by writing a report into the vault (`status.ts`, called from
+`runVaultExport` after the copy, atomically via temp file + rename):
+
+- `status`: `failed` if the copy threw or any item failed, `partial` if the copy was clean but
+  a source workflow's latest finished run was not `success`/`skipped`, else `success`.
+- `copy`: `{ status, synced, unchanged, failed, error? }`.
+- `sources`: one entry per source workflow (`SOURCE_WORKFLOWS` in `status.ts`, with the vault
+  folders it fills): the latest finished run's `status` (`success`, `partial`, `failed`,
+  `cancelled` or `never`), `last_run_at`, `last_success_at`, `end_reason`. A run still in
+  progress is skipped.
+
+Times are ISO UTC, `schema: 1`. The reader is `chat/src/sync-status.ts` in the SecondBrain repo
+(the chat app's freshness line); change both together. A report that can't be written is
+logged as a warning and never fails the run. The SecondBrain repo gitignores the file.
+
 ## Vault location + test guard
 
 `SECOND_BRAIN_VAULT_DIR` env var, defaulting to `~/SecondBrain` via `homedir()` — never a

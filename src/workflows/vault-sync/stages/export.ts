@@ -11,6 +11,7 @@ import {
 } from '../../../db/store.js';
 import { vaultSyncConfig } from '../config.js';
 import { SOURCE_JOBS, sanitizeFilename, vaultTargetFor, type SourceJob } from '../lib.js';
+import { STATUS_FILE, writeSyncStatus, type SyncSource } from '../status.js';
 
 export const JOB_NAME = 'vault-sync-export';
 
@@ -58,6 +59,8 @@ interface Candidate {
 export interface VaultExportOpts {
   /** Override the vault directory (tests). Defaults to config. */
   vaultDir?: string;
+  /** Override the source summaries in the status file (tests). Defaults to the store's run history. */
+  statusSources?: SyncSource[];
   /** Override the source job list (tests). Defaults to every SOURCE_JOBS entry. */
   sourceJobs?: readonly SourceJob[];
 }
@@ -82,6 +85,54 @@ export interface VaultExportResult {
  */
 export async function runVaultExport(ctx: JobContext, opts: VaultExportOpts = {}): Promise<VaultExportResult> {
   const vaultDir = opts.vaultDir ?? vaultSyncConfig.vaultDir;
+  const startedAt = new Date();
+  let result: (VaultExportResult & { attempted: number }) | undefined;
+  let error: unknown;
+  try {
+    result = await copyIntoVault(ctx, vaultDir, opts);
+  } catch (err) {
+    error = err;
+  }
+
+  // The run report (status.ts), written whatever happened above: a failed
+  // copy is exactly what it has to say. A report that can't be written is
+  // logged, never allowed to fail an otherwise good run.
+  try {
+    const copyFailed = error !== undefined || (result?.failed ?? 0) > 0;
+    const report = writeSyncStatus(vaultDir, {
+      startedAt,
+      copy: {
+        status: copyFailed ? 'failed' : 'success',
+        synced: result?.synced ?? 0,
+        unchanged: result?.unchanged ?? 0,
+        failed: result?.failed ?? 0,
+        ...(error !== undefined
+          ? { error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }
+          : copyFailed ? { error: `${result!.failed} item(s) failed to copy` } : {}),
+      },
+    }, opts.statusSources);
+    const behind = report.sources.filter((s) => s.status !== 'success');
+    ctx.log(`Status file: ${report.status}${behind.length ? ` (${behind.map((s) => `${s.workflow} ${s.status}`).join(', ')})` : ''} → ${STATUS_FILE}`,
+      behind.length ? 'warn' : 'info');
+  } catch (err) {
+    ctx.log(`Could not write ${STATUS_FILE}: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+  }
+
+  if (error !== undefined) throw error;
+  // Item-loop rule (T416): a run that failed any item must fail itself so the
+  // run is recorded failed and retried; already-synced items are skipped there.
+  if (result!.failed > 0) {
+    throw new Error(`${result!.failed}/${result!.attempted} item(s) failed this run — see logs above`);
+  }
+  return { synced: result!.synced, unchanged: result!.unchanged, failed: result!.failed };
+}
+
+/** The copy itself: classify every source row, then copy what changed. Never throws for a failed item. */
+async function copyIntoVault(
+  ctx: JobContext,
+  vaultDir: string,
+  opts: VaultExportOpts,
+): Promise<VaultExportResult & { attempted: number }> {
   const sourceJobs = opts.sourceJobs ?? SOURCE_JOBS;
   mkdirSync(vaultDir, { recursive: true });
 
@@ -197,10 +248,5 @@ export async function runVaultExport(ctx: JobContext, opts: VaultExportOpts = {}
   ctx.log(`vault-sync done: ${synced} copied, ${unchanged} unchanged, ${failed} failed.`);
   ctx.progress(100, `${synced} copied, ${unchanged} unchanged`);
 
-  // Item-loop rule (T416): a run that failed any item must fail itself so the
-  // run is recorded failed and retried; already-synced items are skipped there.
-  if (failed > 0) {
-    throw new Error(`${failed}/${total} item(s) failed this run — see logs above`);
-  }
-  return { synced, unchanged, failed };
+  return { synced, unchanged, failed, attempted: total };
 }

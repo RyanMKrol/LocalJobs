@@ -196,4 +196,22 @@ assert.equal(readFileSync(join(vaultDir, 'Places/Fine Place.md'), 'utf8'), 'thir
 assert.equal(getWorkItem(JOB_NAME, exportKeyFor('enrich-with-llm', 'pidGone'))?.status, 'failed');
 console.log('  ✓ a missing source file fails its item and the run, without blocking the rest');
 
+// ── The status file (status.ts): written on every run, failed ones included ──
+const status = JSON.parse(readFileSync(join(vaultDir, '.sync-status.json'), 'utf8'));
+assert.equal(status.schema, 1);
+assert.equal(status.status, 'failed', 'run 7 failed an item, so the report says failed');
+assert.equal(status.copy.status, 'failed');
+assert.equal(status.copy.failed, 1);
+assert.equal(status.sources.length, 6, 'one entry per source workflow');
+assert.ok(status.sources.every((s: { status: string }) => s.status === 'never'), 'no source runs in the scratch DB');
+
+const okSources = [{ workflow: 'places', folders: ['Places'], status: 'partial' as const, last_run_at: null, last_success_at: null, end_reason: null }];
+markWorkItem('enrich-with-llm', 'pidGone', 'success', { detail: { name: 'Vanished Place', markdown: dupC }, workflowRunId: null });
+await runVaultExport(ctx, { vaultDir, statusSources: okSources });
+const partial = JSON.parse(readFileSync(join(vaultDir, '.sync-status.json'), 'utf8'));
+assert.equal(partial.copy.status, 'success');
+assert.equal(partial.status, 'partial', 'a clean copy with a partial source reports partial');
+assert.ok(!existsSync(join(vaultDir, '.sync-status.json.tmp-' + process.pid)), 'no temp file left behind');
+console.log('  ✓ every run writes .sync-status.json: failed copies say failed, a lagging source says partial');
+
 console.log('export.test.ts: ok');

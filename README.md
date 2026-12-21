@@ -117,7 +117,7 @@ Twenty-four workflows, all included in this repo as working examples.
 | listening-digest | A monthly record of what you actually listened to. |
 | workouts-sync | Syncs your workout history and writes a six-month progress report per exercise. |
 | projects-sync | Catalogues your GitHub repos and writes a summary of what each project is. |
-| vault-sync | Copies all of the above into your second-brain folder, with names a human would choose. |
+| vault-sync | Copies all of the above into your second-brain folder, with names a human would choose, and leaves a `.sync-status.json` saying how fresh each folder is. |
 
 ### Housekeeping
 

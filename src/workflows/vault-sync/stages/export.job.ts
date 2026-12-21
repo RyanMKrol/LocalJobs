@@ -27,7 +27,9 @@ export default defineStage({
     'source item just leaves its vault copy behind and is logged. Every source writes one surviving ' +
     'file per ledger row (workouts has been per-month files since 2026-08), so no source needs ' +
     'special-casing; a few legacy workouts rows closed out as unrecoverable under the old ' +
-    'single-slot layout simply stay closed out.',
+    'single-slot layout simply stay closed out. Every run, failed ones included, ends by writing ' +
+    '.sync-status.json into the vault: what the copy did and how each source workflow\'s latest run ' +
+    'ended, so the chat app can show which folders are behind.',
   timeoutMs: 600_000,
   maxRetries: 2,
   product: true, // the copied files are what the workflow makes; the index stage only describes them
