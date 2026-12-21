@@ -76,20 +76,40 @@ export function extractFeatureId(url: string): FeatureId | null {
   return { featureId: `${m[1].toLowerCase()}:${cidHex}`, cidHex, cid };
 }
 
-/** List every saved-list CSV in a directory, in the same deterministic order
- *  places-ingest processes them (lowercased-extension match, alphabetical). Shared
- *  so any other consumer of the same raw CSVs (e.g. resolveInputKeys) walks the
- *  exact same file set as places-ingest, rather than a second, possibly-drifting
- *  readdir call. */
-export function listSavedCsvFiles(savedDir: string): string[] {
+/**
+ * True for a list whose name has something in square brackets, such as
+ * "[Nomadtable] Tokyo Social Starters". Those lists are AI-generated, not places
+ * the owner chose, so they are kept out of the workflow and never cost a paid
+ * lookup. Takes a list name or its CSV file name.
+ */
+export function isExcludedList(name: string): boolean {
+  return /\[[^\]]+\]/.test(name);
+}
+
+function allCsvFiles(savedDir: string): string[] {
   return readdirSync(savedDir)
     .filter((f) => f.toLowerCase().endsWith('.csv'))
     .sort();
 }
 
+/** The CSVs `listSavedCsvFiles` leaves out, so ingest can log what it skipped. */
+export function listExcludedCsvFiles(savedDir: string): string[] {
+  return allCsvFiles(savedDir).filter(isExcludedList);
+}
+
+/** List every saved-list CSV the workflow uses (see `isExcludedList` for the ones
+ *  it leaves out), in the same deterministic order
+ *  places-ingest processes them (lowercased-extension match, alphabetical). Shared
+ *  so any other consumer of the same raw CSVs (e.g. resolveInputKeys) walks the
+ *  exact same file set as places-ingest, rather than a second, possibly-drifting
+ *  readdir call. */
+export function listSavedCsvFiles(savedDir: string): string[] {
+  return allCsvFiles(savedDir).filter((f) => !isExcludedList(f));
+}
+
 /**
- * The full set of CIDs every "resolvable" saved place contributes across all CSVs
- * in `savedDir` — i.e. the same per-row filter places-ingest applies when deciding
+ * The full set of CIDs every "resolvable" saved place contributes across the CSVs
+ * `listSavedCsvFiles` returns for `savedDir` — i.e. the same per-row filter places-ingest applies when deciding
  * a row is worth carrying forward (has a URL, is a `/maps/place/` URL, and its URL
  * carries a CID feature id). Shared by places-ingest's row loop (via the same
  * `extractFeatureId` call) and `resolveInputKeys` (which needs only the CID list,

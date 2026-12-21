@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { JobContext } from '../../../core/types.js';
 import { markWorkItem } from '../../../db/store.js';
 import { placesConfig } from '../config.js';
-import { extractFeatureId, listSavedCsvFiles, nameFromUrl, parseListFile } from '../parse.js';
+import { extractFeatureId, listExcludedCsvFiles, listSavedCsvFiles, nameFromUrl, parseListFile } from '../parse.js';
 import type {
   IngestOutput,
   NormalizedPlace,
@@ -40,7 +40,8 @@ export function recordIngestLedger(
 }
 
 /**
- * Ingest every saved-list CSV (data/raw/Saved) into one normalized,
+ * Ingest every saved-list CSV (data/raw/Saved), except lists with square brackets
+ * in the name (see `isExcludedList`), into one normalized,
  * deduped places.json, and emit a validation report. Only the Saved/ export is
  * processed — Maps / Maps (your places) are intentionally ignored for now.
  * Throws if validation finds any error-level issue (so the job is marked failed).
@@ -57,6 +58,10 @@ export async function runIngest(ctx: JobContext): Promise<ValidationReport> {
 
   const csvFiles = listSavedCsvFiles(placesConfig.savedDir);
   ctx.log(`Discovered ${csvFiles.length} saved lists: ${csvFiles.map((f) => f.replace(/\.csv$/, '')).join(', ')}`);
+  const excluded = listExcludedCsvFiles(placesConfig.savedDir);
+  if (excluded.length) {
+    ctx.log(`Left out ${excluded.length} list(s) with square brackets in the name: ${excluded.map((f) => f.replace(/\.csv$/i, '')).join(', ')}`);
+  }
   ctx.log('Per place we log: action (ADDED = first time seen · ALREADY SAVED = also in another list), name, CID, and feature ID.');
 
   const byKey = new Map<string, NormalizedPlace>();

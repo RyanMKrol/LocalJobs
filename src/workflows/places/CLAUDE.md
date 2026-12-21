@@ -22,6 +22,11 @@ run steadily drains the backlog without ever blowing the month.
 **`places-ingest`** parses every CSV under `data/raw/Saved/` (only the `Saved/`
 export — `Maps`/`Maps (your places)` are intentionally ignored) into one
 deduped, normalized `data/out/places.json`, plus a `data/out/validation-report.json`.
+A list with something in square brackets in its name (`[Nomadtable] Tokyo Social Starters`) is
+left out: those lists are AI-generated, and each place in them would cost a Places API and a
+Gemini call. A place that is also in an ordinary list still goes through, from that list. The
+filter is `isExcludedList` in `parse.ts`, applied inside `listSavedCsvFiles` so the ingest stage
+and `resolveInputKeys()` agree, and ingest logs which lists it left out.
 Throws if validation finds an error-level issue. Name-only places with no CID
 are kept in `places.json` (`resolvable: false`) but nothing downstream can
 resolve them. The stage also records one ledger row per CID-bearing place under
@@ -173,6 +178,7 @@ A ports workflow (see "Ports" in the root `CLAUDE.md`; artifact types in `contra
 - `rebuild-profiles.ts`: writes a profile for any place that has a saved result and no file of
   its own (run through `scripts/places-rebuild-profiles.ts`).
 - `parse.ts` — CSV parsing helpers (`parseListFile`, CID/name extraction, plus
+  `isExcludedList` (the square-bracket rule) and
   `listSavedCsvFiles`/`collectResolvableCids` — the shared CSV-walk + CID-list
   helpers used by both `places-ingest` and `resolveInputKeys`).
 - `types.ts` — shared shapes (`NormalizedPlace`, `ResolvedFile`,
