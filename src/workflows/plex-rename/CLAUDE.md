@@ -123,7 +123,8 @@ has 1.
   lingered and re-noised every apply run as "source no longer present" soft-skips). Limited runs
   never prune (they only re-mark selected roots), and the once-ever apply/confirm ledgers are
   NEVER pruned — deleting those rows would re-arm already-done mutations.
-- **plan**: naming-engine computation (`naming.ts`), recomputed every run (plans are derived
+- **plan**: logs each rename and each skip, but only the COUNT of already-canonical files (a line
+  each was 28,000 lines a run). Naming-engine computation (`naming.ts`), recomputed every run (plans are derived
   state), then the episode identity check (`identity.ts`, next section), which can only turn a
   rename into a skip. No media files, no Plex. Passes `siblings: []` — sidecar enumeration is verify's job, because
   directory listings are a FILESYSTEM fact. Cross-item collision pass (`finalizePlan`) downgrades

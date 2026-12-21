@@ -256,7 +256,8 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
     } else if (entry.decision.kind === 'already-canonical') {
       canonical++;
       detail = { name: d.name, decision: 'already-canonical', from: d.file, to: entry.decision.targetPath };
-      ctx.log(`  ✓ already canonical: "${d.name}" at ${d.file}`);
+      // Counted, not logged one by one: nearly every file is, and a line each was
+      // 28,000 lines a run (over 80% of all the log lines in the database).
     } else {
       skips++;
       skipReasons.set(entry.decision.reason, (skipReasons.get(entry.decision.reason) ?? 0) + 1);
