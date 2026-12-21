@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eachItem, softStop, type ItemTally, type JobContext } from '../../../engine/index.js';
-import { runClaude, unfenceMarkdown } from '../../../services/claude.js';
+import { hasFrontmatter, runClaude, salvageFrontmatterMarkdown } from '../../../services/claude.js';
 import { perfumesConfig } from '../config.js';
 import { ensureDirs, label, loadPerfumes, loadVoteCorpus, readJsonFile, writeFileAtomic } from '../lib.js';
 import { PARSE_JOB, normalizeNotes, notesEmpty } from './parse.js';
@@ -54,8 +54,12 @@ export async function runBuild(ctx: JobContext, opts: BuildOpts = {}): Promise<I
       if (res.rateLimited) return softStop('Claude usage or rate limit');
       if (!res.ok) throw new Error(res.error ?? 'claude error');
 
-      const md = enforceApplicationSection(salvageProfile(res.text), p.applicationSpots);
-      if (!md.startsWith('---') || !md.includes('## Sources')) {
+      // Claude sometimes puts a line of commentary before the frontmatter. That is
+      // no reason to throw the profile away, but it must not be saved either.
+      const profile = salvageFrontmatterMarkdown(res.text, (dropped) =>
+        ctx.log(`[build] ${p.id}: dropped text before the frontmatter: ${JSON.stringify(dropped.slice(0, 200))}`, 'warn'));
+      const md = enforceApplicationSection(profile, p.applicationSpots);
+      if (!hasFrontmatter(md) || !md.includes('## Sources')) {
         // Save the raw output so an intermittent formatting deviation is
         // inspectable later (mirrors the fetch stage's pages-failed/ dir),
         // rather than being discarded. The item still fails → retries next cycle.
@@ -68,27 +72,6 @@ export async function runBuild(ctx: JobContext, opts: BuildOpts = {}): Promise<I
       return { markdown: mdPath, votes: votesFromFragJson(fragJson) };
     },
   );
-}
-
-/**
- * Clean up Claude's raw build reply into the template-shaped markdown we store.
- *
- * The build failures we see are intermittent formatting deviations, NOT bad data
- * (the exact same prompt succeeds on a re-run). The commonest one is Claude
- * prepending a stray line of commentary before the opening `---` despite being
- * told to reply with only the file content. Rather than discard an otherwise-fine
- * profile over a preamble, drop everything before the YAML frontmatter opener:
- * the first line that is exactly `---` on its own. If there's no such opener the
- * text is returned as-is (it'll still fail the caller's shape check and retry) —
- * a genuinely truncated reply (no `## Sources`) is NOT salvaged, it must retry.
- */
-export function salvageProfile(text: string): string {
-  const md = unfenceMarkdown(text);
-  if (md.startsWith('---')) return md;
-  const lines = md.split('\n');
-  const openerIdx = lines.findIndex((l) => l.trim() === '---');
-  if (openerIdx === -1) return md; // no frontmatter opener at all — let the caller reject it
-  return lines.slice(openerIdx).join('\n').trim() + '\n';
 }
 
 /**

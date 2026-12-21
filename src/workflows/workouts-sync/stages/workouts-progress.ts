@@ -190,7 +190,7 @@ export type RunClaude = (prompt: string, model: string) => Promise<ClaudeResult>
  * Claude occasionally prepends a stray line of commentary before the report
  * despite being told to reply with only the report (one shipped artifact
  * literally began "I can't write files in this sandboxed temp directory...").
- * Mirror the perfumes build stage's salvageProfile: drop everything before the
+ * Like salvageFrontmatterMarkdown (services/claude.ts), drop everything before the
  * first markdown heading. If there's no heading at all the text is returned
  * as-is — the caller rejects it and the item retries next run.
  */

@@ -44,8 +44,8 @@ default `claude-sonnet-5`) to narrate into `data/out/workouts-progress-<YYYY-MM>
 the current period. So the run on 1 July writes the June report. There is one file per month so
 that earlier reports survive. A re-run in the same month rewrites that month's file.
 
-Claude's reply goes through `salvageReport` (the same idea as the perfumes build stage's
-`salvageProfile`): anything before the first markdown heading is dropped, because a shipped
+Claude's reply goes through `salvageReport` (the same idea as
+`salvageFrontmatterMarkdown` in `src/services/claude.ts`): anything before the first markdown heading is dropped, because a shipped
 report once began with a leaked "I can't write files..." preamble. A reply with no heading at all
 fails the run so it is retried. A Claude usage limit is not a failure: the stage logs a warning,
 writes no report, and the next run tries again. Any other Claude error fails the stage.

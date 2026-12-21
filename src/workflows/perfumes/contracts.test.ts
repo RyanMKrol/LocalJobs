@@ -64,6 +64,7 @@ test('perfume-profiles: every profile must open with frontmatter', () => {
   assert.equal(perfumeProfiles.check(ok).ok, true);
   assert.deepEqual(perfumeProfiles.items!(ok).map((i) => i.id), ['a']);
   assert.equal(perfumeProfiles.check(perfumeProfiles.read(dir('md-bad', { 'a.md': 'Here is your profile:\n---\n' }))).ok, false);
+  assert.equal(perfumeProfiles.check(perfumeProfiles.read(dir('md-remark', { 'a.md': '--- Here is the profile.\n\n---\nname: A\n---\n# A\n' }))).ok, false);
 });
 
 test('the stages bind as the manifest says: build takes the parsed data from parse and the URLs from find-url', () => {

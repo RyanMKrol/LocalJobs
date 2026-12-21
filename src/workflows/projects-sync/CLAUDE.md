@@ -81,7 +81,7 @@ may honestly say a section has little to add). The reply is first cleaned with
 `salvageFrontmatterMarkdown` (`src/services/claude.ts`): a code fence is unwrapped and any line of
 commentary before the opening `---` is dropped. Without it, a real run on 2026-11-10 failed 5 of 7
 attempts on the leading-`---` check alone, with every required section present. `templateShapeViolations`
-then validates what is left (leading `---` + every required heading); a reply that is still the wrong
+then validates what is left (a frontmatter block + every required heading); a reply that is still the wrong
 shape is saved to `data/rejected-summaries/<repo>.txt` for inspection and throws with the missing pieces
 named. The loop catches it, records the repo `failed`, carries on with the other repos, and fails
 the run at the end if any repo failed. A Claude usage or rate limit ends the loop early without

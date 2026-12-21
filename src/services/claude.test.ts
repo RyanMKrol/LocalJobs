@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildClaudeArgs, claudeTimeoutMs } from './claude.js';
+import { buildClaudeArgs, claudeTimeoutMs, hasFrontmatter, salvageFrontmatterMarkdown } from './claude.js';
 import { syncService, updateServiceLimits } from '../db/store.js';
 import { effectiveServiceTimeoutMs } from '../core/services.js';
 
@@ -49,5 +49,36 @@ describe('claudeTimeoutMs (T465)', () => {
     assert.equal(effectiveServiceTimeoutMs('claude-cli', 123_456), 99_000, 'dashboard override wins over the env-var fallback');
 
     updateServiceLimits('claude-cli', { rate_per_minute: null, daily_cap: null, monthly_cap: null, timeout_ms: null });
+  });
+});
+
+describe('salvageFrontmatterMarkdown', () => {
+  const good = '---\n# comment\nname: "X"\n---\n# X\n\n---\n\n## Sources\n1. https://e.com\n';
+  const salvage = (text: string) => {
+    const dropped: string[] = [];
+    return { md: salvageFrontmatterMarkdown(text, (d) => dropped.push(d)), dropped };
+  };
+
+  it('leaves a clean reply alone, fenced or not', () => {
+    assert.deepEqual(salvage(good), { md: good, dropped: [] });
+    assert.deepEqual(salvage('```markdown\n' + good + '```'), { md: good, dropped: [] });
+  });
+
+  it('drops commentary before the frontmatter and reports it', () => {
+    assert.deepEqual(salvage(`Here's the profile:\n\n${good}`), { md: good, dropped: ["Here's the profile:"] });
+    assert.deepEqual(salvage(`Done.\n\n---\n\n${good}`).md, good, 'a rule inside the commentary is not the opener');
+  });
+
+  it('drops commentary that itself starts with ---', () => {
+    const remark = "--- Sources gathered. Here's the profile.";
+    assert.deepEqual(salvage(`${remark}\n\n${good}`), { md: good, dropped: [remark] });
+  });
+
+  it('does not rescue a reply with no complete frontmatter', () => {
+    for (const text of ['I could not find enough.\n', '---\nname: X\n', '--- name: X\nbrand: Y\n---\n# X\n## Sources\n']) {
+      const { md, dropped } = salvage(text);
+      assert.equal(hasFrontmatter(md), false, text);
+      assert.deepEqual(dropped, []);
+    }
   });
 });

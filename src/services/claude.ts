@@ -170,17 +170,38 @@ export function unfenceMarkdown(text: string): string {
 }
 
 /**
- * Clean a Claude reply that should be a markdown file starting with YAML
- * frontmatter. Unwraps a code fence, and drops any line of commentary Claude put
- * before the opening `---` ("Here is the profile:") despite being told to reply
- * with the file only. A reply with no `---` line at all is returned as it is, for
- * the caller's shape check to reject: a truncated reply is not rescued.
+ * Whether the text opens with a YAML frontmatter block: a line that is only
+ * `---`, then a `key:` line (blank lines and comments may come first), then a
+ * closing `---` line. A bare `startsWith('---')` is not enough: a profile was
+ * saved with "--- Sources gathered. Here's the profile." as its first line.
  */
-export function salvageFrontmatterMarkdown(text: string): string {
+export function hasFrontmatter(md: string): boolean {
+  const lines = md.split('\n').map((l) => l.trimEnd());
+  if (lines[0] !== '---') return false;
+  const close = lines.indexOf('---', 1);
+  if (close === -1) return false;
+  const first = lines.slice(1, close).find((l) => l.trim() && !l.startsWith('#'));
+  return first !== undefined && /^[\w-]+:/.test(first);
+}
+
+/**
+ * Clean a Claude reply that should be a markdown file starting with YAML
+ * frontmatter. Unwraps a code fence, and drops any commentary Claude put before
+ * the frontmatter ("Here is the profile:") despite being told to reply with the
+ * file only; `onDropped` gets the dropped text, so the caller can log it. A reply
+ * with no complete frontmatter block is returned as it is, for the caller's
+ * `hasFrontmatter` check to reject: a truncated reply is not rescued.
+ */
+export function salvageFrontmatterMarkdown(text: string, onDropped?: (dropped: string) => void): string {
   const md = unfenceMarkdown(text);
-  if (md.startsWith('---')) return md;
+  if (hasFrontmatter(md)) return md;
   const lines = md.split('\n');
-  const opener = lines.findIndex((l) => l.trim() === '---');
-  if (opener === -1) return md;
-  return lines.slice(opener).join('\n').trim() + '\n';
+  for (let i = 1; i < lines.length; i += 1) {
+    if (lines[i].trim() !== '---') continue;
+    const rest = lines.slice(i).join('\n').trim() + '\n';
+    if (!hasFrontmatter(rest)) continue;
+    onDropped?.(lines.slice(0, i).join('\n').trim());
+    return rest;
+  }
+  return md;
 }

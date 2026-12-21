@@ -110,13 +110,14 @@ The stages:
   frontmatter block and the `## Personal Notes`/`## Application` body sections sit immediately after
   the researched/crawled data (right after the frontmatter's researched fields, and right after
   `## Overview` in the body) rather than at the end of the document. Writes `data/out/markdown/<id>.md`.
-  The reply is cleaned via `salvageProfile` (unfence + drop any stray commentary Claude prepends
-  before the opening `---`) before the template-shape check (`startsWith('---')` and includes
-  `## Sources`). A reply that still fails that check — an intermittent formatting deviation, NOT a
-  data problem, since the same prompt succeeds on retry — has its raw text saved to
-  `data/out/build-failed/<id>.txt` (mirrors `pages-failed/`) for inspection, then fails the item so
-  `repeatUntilStable` retries it next cycle. `salvageProfile` deliberately does NOT rescue a
-  genuinely truncated reply (no `## Sources`) — that must retry.
+  The reply is cleaned with the shared `salvageFrontmatterMarkdown` (`src/services/claude.ts`): a
+  code fence is unwrapped, and commentary before the frontmatter is dropped and logged as a warning.
+  Then the shape check needs a real frontmatter block (`hasFrontmatter`) and `## Sources`. A plain
+  `startsWith('---')` used to pass "--- Sources gathered. Here's the profile." as line 1, and one
+  profile was stored that way. A reply that still fails is a formatting slip, not a data problem,
+  since the same prompt succeeds on retry: its raw text is saved to `data/out/build-failed/<id>.txt`
+  (mirrors `pages-failed/`) and the item fails, so `repeatUntilStable` retries it next cycle. A
+  truncated reply (no closing `---`, or no `## Sources`) is never rescued.
 
 ## Files & config (`src/workflows/perfumes/config.ts`)
 

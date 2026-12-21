@@ -14,6 +14,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { dirArtifact, fromChecks, jsonArtifact } from '../../engine/index.js';
 import type { DirListing, ExpectationResult } from '../../engine/index.js';
+import { hasFrontmatter } from '../../services/claude.js';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const withExt = (d: DirListing, ext: string) => d.files.filter((f) => f.endsWith(ext));
@@ -127,10 +128,9 @@ export const perfumeProfiles = dirArtifact({
   },
   check(d) {
     const mds = withExt(d, '.md');
-    // Read only the first bytes of each: enough to see the frontmatter opener.
-    const bad = mds.find((f) => !readFileSync(join(d.path, f), 'utf8').startsWith('---'));
+    const bad = mds.find((f) => !hasFrontmatter(readFileSync(join(d.path, f), 'utf8')));
     return fromChecks(
-      [{ label: 'Every profile starts with frontmatter', ok: !bad, actual: bad ? `${bad} does not start with ---` : `${mds.length} profile(s)` }],
+      [{ label: 'Every profile starts with frontmatter', ok: !bad, actual: bad ? `${bad} does not start with a frontmatter block` : `${mds.length} profile(s)` }],
       `${mds.length} profile(s)`,
     );
   },

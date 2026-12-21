@@ -43,7 +43,7 @@ const FALLBACK_TEMPLATE = [
   '',
 ].join('\n');
 
-import { runClaudeWithRepoAccess, salvageFrontmatterMarkdown } from '../../../services/claude.js';
+import { hasFrontmatter, runClaudeWithRepoAccess, salvageFrontmatterMarkdown } from '../../../services/claude.js';
 import { callService } from '../../../core/services.js';
 import { getWorkItem, markWorkItem } from '../../../db/store.js';
 import { writeFileAtomic, type JobContext } from '../../../engine/index.js';
@@ -156,7 +156,7 @@ export function buildSummaryPrompt(entry: CatalogEntry): string {
  *  section headings) that a generated summary must contain, or [] if it's shaped correctly. */
 export function templateShapeViolations(md: string): string[] {
   const missing: string[] = [];
-  if (!md.startsWith('---')) missing.push('leading "---" frontmatter marker');
+  if (!hasFrontmatter(md)) missing.push('leading "---" frontmatter marker');
   for (const heading of REQUIRED_HEADINGS) {
     if (!md.includes(heading)) missing.push(`"${heading}" section`);
   }
@@ -268,7 +268,8 @@ export async function runProjectSummarize(
 
       // Claude sometimes puts a line of commentary before the frontmatter, or wraps
       // the file in a code fence. Neither is a reason to throw the summary away.
-      const summary = salvageFrontmatterMarkdown(result.text);
+      const summary = salvageFrontmatterMarkdown(result.text, (dropped) =>
+        ctx.log(`warn: ${entry.fullName}: dropped text before the frontmatter: ${JSON.stringify(dropped.slice(0, 200))}`, 'warn'));
       const violations = templateShapeViolations(summary);
       if (violations.length > 0) {
         // Keep what came back, so a reply that is still the wrong shape can be looked at.
