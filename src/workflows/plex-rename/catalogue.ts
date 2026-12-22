@@ -75,10 +75,11 @@ export function toEpisodeOrder(g: TmdbGroup): EpisodeOrder {
   };
 }
 
-export type OrderFetcher = (id: string) => Promise<EpisodeOrder>;
+/** `language` ('ja-JP') asks for the titles in that language. Without it TMDB answers in English. */
+export type OrderFetcher = (id: string, language?: string) => Promise<EpisodeOrder>;
 
-export const fetchEpisodeOrder: OrderFetcher = async (id) => {
-  const path = `/tv/episode_group/${id}`;
+export const fetchEpisodeOrder: OrderFetcher = async (id, language) => {
+  const path = `/tv/episode_group/${id}${language ? `?language=${encodeURIComponent(language)}` : ''}`;
   return toEpisodeOrder(await callService('tmdb', () => tmdbGet<TmdbGroup>(path), { cacheKey: `tmdb:${path}` }));
 };
 
@@ -86,6 +87,8 @@ export const fetchEpisodeOrder: OrderFetcher = async (id) => {
 export interface ShowOrdering {
   value: string;
   offers: { value: string; name: string }[];
+  /** The show's own metadata language ('ja-JP'), when it has one: Plex then shows its titles in that language. */
+  language?: string;
 }
 
 export type OrderingReader = (showKeys: string[]) => Promise<Map<string, ShowOrdering>>;
@@ -102,7 +105,8 @@ export function parseOrdering(entry: PrefEntry): ShowOrdering | null {
     const at = o.indexOf(':');
     return { value: at < 0 ? o : o.slice(0, at), name: at < 0 ? '' : o.slice(at + 1) };
   });
-  return { value: String(setting.value ?? ''), offers };
+  const language = String(entry.Preferences?.Setting?.find((s) => s.id === 'languageOverride')?.value ?? '');
+  return { value: String(setting.value ?? ''), offers, ...(language ? { language } : {}) };
 }
 
 const ORDERING_BATCH = 40;

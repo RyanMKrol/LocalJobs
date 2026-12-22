@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { listSuccessWorkItems } from '../../../db/store.js';
 import type { Announcement } from '../../../engine/index.js';
 import { announcingContext } from '../../../engine/testing/announce.js';
-import type { EpisodeOrder } from '../../plex-rename/catalogue.js';
+import type { EpisodeOrder, OrderFetcher } from '../../plex-rename/catalogue.js';
 import type { PlexMetadataItem } from '../../plex-rename/types.js';
 import type { OrderDetail, SeasonDetail } from '../contracts.js';
 import { expectedFiles, notAsExpected, putOrderBack, readOrderRecords, saveOrderRecord, type OrderPlex } from '../switching.js';
@@ -25,7 +25,12 @@ const PARTS: EpisodeOrder = {
 };
 let next = 9000;
 
-function world(titles = USUAL) {
+// The same show set to Japanese in Plex: the files and the rule are English, what Plex shows is not.
+const JAPANESE = ['大統領にあらず', '分身', '取り戻せ', '吸血鬼'];
+const inJapanese: EpisodeOrder = { ...PARTS, entries: PARTS.entries.map((e, n) => ({ ...e, title: JAPANESE[n] })) };
+
+function world(titles = USUAL, language?: string) {
+  const shown = language ? inJapanese : PARTS;
   const show = String(next++);
   const dir = mkdtempSync(join(tmpdir(), 'episode-order-'));
   const say: string[] = [];
@@ -40,13 +45,14 @@ function world(titles = USUAL) {
     return files.map((f, n) => {
       const known = f.season === 1 || good;
       return {
-        ratingKey: `${show}-${n}`, guid: known ? `plex://episode/${n}` : `local://${n}`, title: known ? PARTS.entries[n].title : `Episode ${f.episode}`, type: 'episode',
+        ratingKey: `${show}-${n}`, guid: known ? `plex://episode/${n}` : `local://${n}`, title: known ? shown.entries[n].title : `Episode ${f.episode}`, type: 'episode',
         parentIndex: f.season, index: f.episode, duration: 28 * 60_000, Media: [{ id: 1, Part: [{ id: f.bytes, file: f.path, size: f.bytes }] }],
       };
     });
   };
   const order: OrderPlex = {
     ordering: async () => state.value,
+    language: async () => language,
     setOrdering: async (_k, v) => { say.push(`set "${v}"`); state.value = v; state.polls = 0; if (v === '') posters.set(`${show}2`, 'plain show art'); },
     refresh: async () => void say.push('refresh'),
     leaves,
@@ -69,8 +75,8 @@ function world(titles = USUAL) {
   const common = {
     plex,
     fetchSeason: async (_id: number, season: number) => (season === 1 ? USUAL.map((title, i) => ({ season, episode: i + 1, title, minutes: 28 })) : []),
-    fetchOrder: async () => PARTS,
-    readOrderings: async () => new Map([[show, { value: state.value, offers: [{ value: AFTER, name: 'Parts' }] }]]),
+    fetchOrder: (async (_id, lang) => (lang === 'ja-JP' ? inJapanese : PARTS)) satisfies OrderFetcher,
+    readOrderings: async () => new Map([[show, { value: state.value, offers: [{ value: AFTER, name: 'Parts' }], language }]]),
     readMoves: () => files.map((f) => ({ from: `${LIB}/rel/Inside Job - S0${f.season}E0${f.episode} - ${f.title} (1080p).mkv`, to: f.path, bytes: f.bytes })),
   };
   const row = <T>(job: string, key: string) => JSON.parse(listSuccessWorkItems(job).find((r) => r.item_key === key)?.detail ?? 'null') as T | null;
@@ -105,6 +111,14 @@ test('a certain show is switched, its dropped poster comes back locked, and the 
   assert.equal(w.found()!.verdict, 'switched');
   await w.survey();
   assert.equal(w.season(2), null, 'compared with its own order, the show has nothing wrong');
+});
+
+test('a show set to another language is judged by English titles and checked in its own', async () => {
+  // Dandadan, 2026-12-22: Plex had every title, in Japanese, and the switch was put back for want of the English ones.
+  const w = world(USUAL, 'ja-JP');
+  await w.run();
+  assert.equal(w.found()!.verdict, 'switched');
+  assert.deepEqual(w.records(), ['done']);
 });
 
 test('a poster Plex replaces a little later is put back too', async () => {

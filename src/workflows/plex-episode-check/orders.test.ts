@@ -80,6 +80,8 @@ test("reading Plex's setting and TMDB's order", async () => {
   assert.deepEqual(o.offers.map((x) => x.value), ['', 'tmdbAiring', 'tvdbParts', 'tmdbGroup-p']);
   assert.equal(o.offers[3].name, 'The Movie Database (Parts: one)');
   assert.equal(parseOrdering({}), null);
+  assert.equal(o.language, undefined);
+  assert.equal(parseOrdering({ Preferences: { Setting: [{ id: 'showOrdering', value: '' }, { id: 'languageOverride', value: 'ja-JP' }] } })!.language, 'ja-JP');
   const g = toEpisodeOrder({ id: 'p', name: 'Parts', groups: [{ order: 2, episodes: [{ order: 0, name: 'A', runtime: null, season_number: 1, episode_number: 11 }] }] });
   assert.deepEqual(g.entries, [{ season: 2, episode: 1, title: 'A', minutes: undefined, aired: '1x11' }]);
 

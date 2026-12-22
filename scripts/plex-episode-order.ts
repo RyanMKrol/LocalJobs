@@ -33,7 +33,7 @@ if (!action) {
   const row = ledgerSuccessRows(JOB_NAME).find((r) => { const d = r.detail as OrderDetail; return d.verdict !== 'switched' && is(d.name); });
   if (!row) throw new Error(`There is no suggestion for "${wanted}". Run this without anything after it for the list.`);
   const d = row.detail as OrderDetail;
-  const order = await fetchEpisodeOrder(d.value.slice(plexOrderValue('').length));
+  const order = await fetchEpisodeOrder(d.value.slice(plexOrderValue('').length), await plex.language(row.itemKey));
   const leaves = await plex.leaves(row.itemKey);
   const { expected, left } = expectedFiles(leaves, order);
   const before = await plex.ordering(row.itemKey);

@@ -37,6 +37,9 @@ real library of 22 December 2026 (650 shows): 6 certain, 18 for a person, none o
   have no titles. Those go to the owner.
 - **Orders that agree about every file are one answer** (TMDB often has the same list twice). The one
   split into seasons is chosen, because it keeps up with a show that is still running.
+- **A show can have its own language in Plex** (Edit > Advanced, `languageOverride`). The files are judged by
+  the English titles, but what Plex shows afterwards is checked in the show's language. Dandadan is set to
+  Japanese and was put back on 2026-12-22 because the check waited for English titles.
 - **Only orders in the show's own Plex menu count.** A show with an order already set is left alone.
 - **A watched mark or resume point on an episode that would change** leaves it for a person.
 

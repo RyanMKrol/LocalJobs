@@ -28,6 +28,8 @@ export interface Poster {
 /** Everything a switch does to Plex, so a test can stand in for it. */
 export interface OrderPlex {
   ordering(showKey: string): Promise<string>;
+  /** The show's own metadata language, or undefined when it follows the library. */
+  language(showKey: string): Promise<string | undefined>;
   setOrdering(showKey: string, value: string): Promise<void>;
   refresh(showKey: string): Promise<void>;
   leaves(showKey: string): Promise<PlexMetadataItem[]>;
@@ -254,6 +256,7 @@ export const liveOrderPlex: OrderPlex = {
     if (!o) throw new Error(`Plex did not say how show ${showKey} is ordered`);
     return o.value;
   },
+  language: async (showKey) => (await fetchShowOrderings([mustBeId(showKey)])).get(showKey)?.language,
   setOrdering: (showKey, value) => callService('plex', () => plexPut(`/library/metadata/${mustBeId(showKey)}/prefs`, { showOrdering: value })),
   refresh: (showKey) => callService('plex', () => plexPut(`/library/metadata/${mustBeId(showKey)}/refresh`)),
   leaves: (showKey) => fetchAllLeaves(mustBeId(showKey)),

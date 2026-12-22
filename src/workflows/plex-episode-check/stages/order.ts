@@ -122,7 +122,9 @@ export async function runOrder(ctx: JobContext, opts: OrderOverrides = {}): Prom
         if (answer.kind === 'switch' && earlier) detail.problems.push(`it was switched to "${earlier.orderName}" before and ${earlier.status === 'undone' ? 'taken back by hand' : 'put back because it did not work'}`);
         if (detail.problems.length === 0) {
           detail.verdict = 'ready';
-          const byNumber = new Map(answer.order.entries.map((e) => [`${e.season}x${e.episode}`, e]));
+          // The files are judged by the English titles, but Plex will show them in the show's own language.
+          const shown = ordering.language ? await fetchOrder(answer.order.id, ordering.language) : answer.order;
+          const byNumber = new Map(shown.entries.map((e) => [`${e.season}x${e.episode}`, e]));
           ready.push({ key, expected: files.map((f) => ({ path: f.key, episodes: f.episodes.map((e) => ({ season: e.season, episode: e.episode, title: byNumber.get(`${e.season}x${e.episode}`)?.title ?? '' })) })) });
         }
         found.set(key, detail);
