@@ -594,8 +594,9 @@ export async function plexGetBinary(path: string): Promise<{ buffer: Buffer; con
 /**
  * POST raw bytes to a Plex path (uploading a poster image is
  * `POST /library/metadata/<id>/posters` with the image as the body). A MUTATING
- * call: only the manual restore script uses it, never a scheduled stage. Same host
- * and TLS handling as `plexPut`. Throws on a non-2xx.
+ * call, used to put a poster BACK: by the manual restore script, and by
+ * plex-episode-check for a poster Plex dropped when it switched a show's episode
+ * order. Same host and TLS handling as `plexPut`. Throws on a non-2xx.
  */
 export async function plexPostBinary(path: string, body: Buffer, contentType: string): Promise<void> {
   if (!PLEX_API_TOKEN) {

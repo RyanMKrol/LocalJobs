@@ -1,5 +1,5 @@
 import { defineStage } from '../../../engine/index.js';
-import { correctedSeasons, doubtfulSeasons } from '../contracts.js';
+import { correctedSeasons, doubtfulSeasons, showOrders } from '../contracts.js';
 import { runCorrect } from './correct.js';
 
 export default defineStage({
@@ -14,10 +14,10 @@ export default defineStage({
     'rename fails, the ones before it are reversed. No bytes are copied, nothing is overwritten and nothing is ' +
     'deleted. It then asks Plex to rescan the folder and waits until Plex shows the new numbers. A season left ' +
     'half done by a crash is put back before anything else. At the end it writes a report and announces, once, ' +
-    'what it corrected and what newly needs a person. Undo with scripts/plex-episode-check-undo.ts.',
+    'which shows got another episode order, what it corrected and what newly needs a person. Undo with scripts/plex-episode-check-undo.ts.',
   timeoutMs: 2 * 3_600_000,
   maxRetries: 1,
-  inputs: { seasons: { artifact: doubtfulSeasons } },
+  inputs: { seasons: { artifact: doubtfulSeasons }, orders: { artifact: showOrders } },
   outputs: { corrected: { artifact: correctedSeasons } },
   async run(ctx) {
     await runCorrect(ctx);

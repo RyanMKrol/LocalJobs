@@ -11,8 +11,9 @@ import { appendOriginalName, type MoveRecord } from '../../plex-rename/original-
 import { ledgerSuccessRows } from '../../plex-rename/stages/ledger.js';
 import type { PathMapPair, PlexMetadataItem } from '../../plex-rename/types.js';
 import { episodeCheckConfig } from '../config.js';
-import type { CorrectedDetail, SeasonDetail } from '../contracts.js';
+import type { CorrectedDetail, OrderDetail, SeasonDetail } from '../contracts.js';
 import { orderMoves, readRecords, recordPath, runMoves, saveRecord, stepsMade, undoRecord, type CorrectionRecord, type FileMove } from '../moves.js';
+import { JOB_NAME as ORDER_JOB } from './order.js';
 import { JOB_NAME as SURVEY_JOB } from './survey.js';
 
 export const JOB_NAME = 'plex-episode-check-correct';
@@ -30,6 +31,8 @@ export interface CorrectOverrides {
   pathMap?: PathMapPair[];
   minAgeDays?: number;
   readSeasons?: () => { itemKey: string; detail: unknown }[];
+  /** What the order stage found and did. */
+  readOrders?: () => { itemKey: string; detail: unknown }[];
   correctionsDir?: string;
   reportOut?: string;
   recordOriginalName?: (r: MoveRecord & { at: string }) => void;
@@ -55,6 +58,7 @@ export async function runCorrect(ctx: AnnouncingContext, opts: CorrectOverrides 
   const probe = opts.probeHealth ?? (() => probePlexHealth(plexRenameConfig.healthProbeTimeoutMs));
 
   const rows = (opts.readSeasons ?? (() => ledgerSuccessRows(SURVEY_JOB)))().map((r) => ({ key: r.itemKey, d: r.detail as SeasonDetail }));
+  const orders = (opts.readOrders ?? (() => ledgerSuccessRows(ORDER_JOB)))().map((r) => ({ key: r.itemKey, d: r.detail as OrderDetail }));
   const ready = rows.filter((r) => r.d.verdict === 'correct');
   ctx.log(enabled ? `Correcting is ON: at most ${maxSeasons} season(s) this run.` : 'REPORT ONLY (PLEX_EPISODE_CORRECT_ENABLED is not 1): no file will be touched.');
   ctx.log(`${ready.length} season(s) can be corrected.`);
@@ -148,21 +152,28 @@ export async function runCorrect(ctx: AnnouncingContext, opts: CorrectOverrides 
   const refreshes = rows.filter((r) => r.d.verdict === 'refresh');
   const reportOut = opts.reportOut ?? episodeCheckConfig.reportOut;
   mkdirSync(dirname(reportOut), { recursive: true });
-  writeFileSync(reportOut, report(now(), enabled, corrected, ready.filter((r) => !corrected.some((c) => c.key === r.key)), postponed, people, refreshes, failed));
+  writeFileSync(reportOut, report(now(), enabled, corrected, ready.filter((r) => !corrected.some((c) => c.key === r.key)), postponed, people, refreshes, failed, orders.map((o) => o.d)));
   ctx.log(`Report: ${reportOut}`);
 
   // ── One push, only about what is new ──
   const isNew = (r: { key: string; d: SeasonDetail }) => !isWorkItemDone(TOLD_JOB, toldKey(r.key, r.d), 1);
   const newReady = enabled ? [] : ready.filter(isNew);
-  const newPeople = people.filter(isNew);
+  // A show named for its order is not named again season by season. The report has both.
+  const named = new Set(orders.filter((o) => o.d.verdict === 'person').map((o) => o.key));
+  const newPeople = people.filter((r) => isNew(r) && !named.has(r.d.showKey));
+  const newOrders = orders.filter((o) => o.d.verdict !== 'ready' && !isWorkItemDone(TOLD_JOB, toldOrderKey(o.key, o.d), 1));
+  const newOrdersOf = (v: OrderDetail['verdict']) => newOrders.filter((o) => o.d.verdict === v);
   const lines = [
+    ...group('Now on the right episode order', newOrdersOf('switched').map((o) => `${o.d.name} (${o.d.changed} episodes)`)),
     ...group('Corrected', corrected.map((c) => `${c.d.name} (${c.d.moves.length} files${c.detail.seenInPlex ? '' : ', not in Plex yet'})`)),
     ...group('Would be corrected', newReady.map((r) => `${r.d.name} (${r.d.moves.length} files)`)),
     ...group('Needs you', newPeople.map((r) => r.d.name)),
+    ...group('May need another episode order', newOrdersOf('person').map((o) => o.d.name)),
   ];
   if (lines.length > 0) {
     ctx.announce({ title: 'Plex episodes: weekly check', body: `${lines.join('\n')}\nDetails are on the run page.`, tags: 'mag' }, () => {
       for (const r of [...newReady, ...newPeople]) markWorkItem(TOLD_JOB, toldKey(r.key, r.d), 'success', { detail: { name: r.d.name, verdict: r.d.verdict } });
+      for (const o of newOrders) markWorkItem(TOLD_JOB, toldOrderKey(o.key, o.d), 'success', { detail: { name: o.d.name, verdict: o.d.verdict } });
     });
   } else {
     ctx.log('Nothing new to tell.');
@@ -174,6 +185,9 @@ export async function runCorrect(ctx: AnnouncingContext, opts: CorrectOverrides 
 
 /** Told once per season and finding: new files or another verdict is news, the same list is not. */
 const toldKey = (key: string, d: SeasonDetail) => `${key}::${d.verdict}::${d.files}`;
+
+/** The same for a show's order: told once per show, order and finding. */
+const toldOrderKey = (key: string, d: OrderDetail) => `${key}::order::${d.value}::${d.verdict}`;
 
 function sharesOf(files: { from: string }[], pathMap: PathMapPair[]): PathMapPair[] {
   return [...new Map(files.flatMap((f) => { const s = shareOf(f.from, pathMap); return s ? [[s.plex, s] as const] : []; })).values()];
@@ -244,11 +258,15 @@ function report(
   people: { d: SeasonDetail }[],
   refreshes: { d: SeasonDetail }[],
   failed: string[],
+  orders: OrderDetail[],
 ): string {
   const list = (d: SeasonDetail) => d.moves.map((m) => `- ${posixBasename(m.from)}\n  → ${posixBasename(m.to)}`).join('\n');
   const section = (title: string, intro: string, parts: string[]) => (parts.length > 0 ? `## ${title} (${parts.length})\n\n${intro}\n\n${parts.join('\n\n')}\n` : '');
   return [
     `# Plex episode check\n\n${at.toISOString().slice(0, 10)}. ${enabled ? 'Correcting is on.' : 'Report only: nothing was renamed.'}${failed.length > 0 ? `\n\n**Failed and put back: ${failed.join(', ')}**` : ''}\n`,
+    section('Switched to another episode order', 'Undo one with `npx tsx scripts/plex-episode-order.ts undo "<show>"`.', orders.filter((d) => d.verdict === 'switched').map((d) => `- ${d.name}: "${d.order}", ${d.changed} of ${d.files} file(s) got another title (${d.switchedAt?.slice(0, 10)}). Record: ${d.record}`)),
+    section('Can be switched, not done this run', 'Every file fits the order and proves it.', orders.filter((d) => d.verdict === 'ready').map((d) => `- ${d.name}: "${d.order}", ${d.changed} of ${d.files} file(s)`)),
+    section('May need another episode order', 'Another order looks better, but it is not certain. If you agree: `npx tsx scripts/plex-episode-order.ts switch "<show>"`.', orders.filter((d) => d.verdict === 'person').map((d) => `### ${d.name}\n\n"${d.order}" would change ${d.changed} of ${d.files} file(s). ${d.example}\n\n${d.problems.map((p) => `- ${p}`).join('\n')}`)),
     section('Corrected', 'Undo one with `npx tsx scripts/plex-episode-check-undo.ts <record>`.', corrected.map(({ d, detail }) => `### ${d.name}\n\nRecord: ${detail.record}\n\n${list(d)}`)),
     section(enabled ? 'Can be corrected, not done this run' : 'Would be corrected', 'Every file in these seasons matches one TMDB episode by title and length.', ready.map(({ d }) => {
       const why = postponed.find((p) => p.d === d)?.why;

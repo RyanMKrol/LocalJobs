@@ -56,6 +56,8 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
     );
   const log: string[] = [];
   let saving = true;
+  let ownOrder = '';
+  let otherOrder = '';
   const ctx: AnnouncingContext = { ...announcingContext(), log: (m) => void log.push(m), announce: (m, record) => { if (!saving) throw new Error('could not save the announcement'); record?.(); pushes.push(m.body); } };
   const dir = mkdtempSync(join(tmpdir(), 'episode-check-'));
   const pushes: string[] = [];
@@ -66,6 +68,8 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
   const key = seasonKey(show, 6);
   return {
     setSaving: (on: boolean) => { saving = on; },
+    setOwnOrder: (value: string) => { ownOrder = value; },
+    setOtherOrder: (name: string) => { otherOrder = name; },
     fs, log, pushes, names, events, dir, folder, watched, key,
     names6: () => [...fs.files.keys()].map((p) => p.slice(p.lastIndexOf('/') + 1)).sort(),
     survey: () =>
@@ -78,12 +82,15 @@ function world(arrivals: [string, number][] = [['The Office - S06E03 - The Promo
         fetchSeason: async (_id, season) => Object.entries(TMDB).map(([e, [t, m]]) => ({ season, episode: Number(e), title: t, minutes: m })),
         readMoves: () => [...moves, ...names],
         readCorrections: () => readRecords(join(dir, 'corrections')).map((r) => r.record),
+        readOrderings: async () => new Map(ownOrder ? [[show, { value: ownOrder, offers: [] }]] : []),
+        fetchOrder: async () => ({ id: 'x', name: 'X', entries: [] }),
+        readOrders: () => (otherOrder ? [{ itemKey: show, detail: { order: otherOrder, verdict: 'person' } }] : []),
       }),
     found: () => JSON.parse(listSuccessWorkItems('plex-episode-check-survey').find((r) => r.item_key === key)?.detail ?? 'null') as SeasonDetail | null,
     correct(over: CorrectOverrides = {}) {
       const found = this.found();
       return runCorrect(ctx, {
-        fs, enabled: true, maxSeasons: 3, pathMap: MAP, minAgeDays: 7, now: () => new Date(30 * DAY),
+        fs, enabled: true, readOrders: () => [], maxSeasons: 3, pathMap: MAP, minAgeDays: 7, now: () => new Date(30 * DAY),
         readSeasons: () => (found ? [{ itemKey: key, detail: found }] : []),
         correctionsDir: join(dir, 'corrections'), reportOut: join(dir, 'report.md'),
         recordOriginalName: (r) => { events.push('name saved'); names.push(r); },
@@ -165,6 +172,18 @@ test('left for a person: a watched episode, a missing title, a season corrected 
   assert.match(w.found()!.problems[0], /corrected before/, 'an undone season is not corrected again');
 });
 
+test('a show that may belong in another episode order is never renumbered to the usual one', async () => {
+  const w = world();
+  w.setOtherOrder('DVD Order');
+  await w.survey();
+  assert.equal(w.found()!.verdict, 'person');
+  assert.match(w.found()!.problems[0], /"DVD Order"\) may fit this show better/);
+  w.setOtherOrder('');
+  w.setOwnOrder('tvdbParts');
+  await w.survey();
+  assert.notEqual(w.found()?.verdict, 'correct');
+});
+
 test('the folder is checked again before the first rename', async () => {
   for (const [change, why] of [
     [(w: ReturnType<typeof world>, p: string) => void w.fs.files.delete(p), /not on disk/],
@@ -227,6 +246,6 @@ test('an incomplete read is a failed run, not a clean library', async () => {
   const ctx = announcingContext();
   await w.survey();
   const plex = { fetchSections: async () => [{ key: '5', type: 'show', title: 'TV', Location: [{ path: LIB }] }], fetchSectionItems: async () => [], fetchAllLeaves: async () => [] };
-  await assert.rejects(runSurvey(ctx, { plex, readMoves: () => [], readCorrections: () => [] }), /no episodes at all/);
+  await assert.rejects(runSurvey(ctx, { plex, readMoves: () => [], readCorrections: () => [], readOrderings: async () => new Map(), readOrders: () => [] }), /no episodes at all/);
   assert.ok(w.found(), 'and the earlier findings are kept');
 });

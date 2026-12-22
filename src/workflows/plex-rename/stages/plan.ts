@@ -1,6 +1,6 @@
 import type { JobContext } from '../../../core/types.js';
 import { markWorkItem, pruneSnapshotRows } from '../../../db/store.js';
-import { fetchCatalogueSeason, type SeasonFetcher } from '../catalogue.js';
+import { fetchCatalogueSeason, fetchEpisodeOrder, fetchShowOrderings, seasonReader, type OrderFetcher, type OrderingReader, type SeasonFetcher, type ShowOrdering } from '../catalogue.js';
 import { plexRenameConfig } from '../config.js';
 import { checkShowIdentity, type CatalogueEpisode, type Hold, type IdentityFile } from '../identity.js';
 import {
@@ -29,6 +29,8 @@ export interface PlanOverrides {
   /** Every recorded move, oldest first (the permanent record, then the apply ledger). */
   readMoves?: () => MoveRecord[];
   fetchSeason?: SeasonFetcher;
+  fetchOrder?: OrderFetcher;
+  readOrderings?: OrderingReader;
 }
 
 /** Every rename this workflow has made. */
@@ -52,6 +54,8 @@ async function holdDoubtfulRenames(
   details: ReadonlyMap<string, DiscoverDetail>,
   originalPath: (path: string, bytes: number | undefined) => string,
   fetchSeason: SeasonFetcher,
+  fetchOrder: OrderFetcher,
+  readOrderings: OrderingReader,
 ): Promise<PlanEntry[]> {
   const waiting = new Map<string, Set<number>>(); // show → seasons with a rename waiting
   for (const e of entries) {
@@ -70,6 +74,14 @@ async function holdDoubtfulRenames(
     byShow.set(d.show.ratingKey, [...(byShow.get(d.show.ratingKey) ?? []), { key, d }]);
   }
 
+  // A show with an episode order of its own is compared with that order. If Plex doesn't say, the usual list it is.
+  let orderings = new Map<string, ShowOrdering>();
+  try {
+    orderings = await readOrderings([...waiting.keys()]);
+  } catch (err) {
+    ctx.log(`  ⚠ Plex did not say how these shows are ordered (${err instanceof Error ? err.message : err}), so they are compared with TMDB's usual order.`, 'warn');
+  }
+
   const holds = new Map<string, Hold>();
   for (const [showKey, seasons] of waiting) {
     const rows = byShow.get(showKey) ?? [];
@@ -79,9 +91,10 @@ async function holdDoubtfulRenames(
     if (show.tmdbId === undefined) {
       ctx.log(`  "${show.title}" has no TMDB id: checked against Plex's own titles only.`);
     } else {
+      const readSeason = seasonReader(orderings.get(showKey), show.tmdbId, fetchSeason, fetchOrder);
       for (const season of seasons) {
         try {
-          catalogue.set(season, await fetchSeason(show.tmdbId, season));
+          catalogue.set(season, await readSeason(season));
         } catch (err) {
           unread.set(season, err instanceof Error ? err.message : String(err));
           ctx.log(`  ⚠ "${show.title}" season ${season}: TMDB could not be read (${unread.get(season)}), so its renames wait for the next run.`, 'warn');
@@ -222,7 +235,7 @@ export async function runPlan(ctx: JobContext, opts: PlanOverrides = {}): Promis
   }
 
   const originalPath = originalPathResolver(readMoves());
-  const checked = await holdDoubtfulRenames(ctx, entries, everyFile, originalPath, fetchSeason);
+  const checked = await holdDoubtfulRenames(ctx, entries, everyFile, originalPath, fetchSeason, opts.fetchOrder ?? fetchEpisodeOrder, opts.readOrderings ?? fetchShowOrderings);
   const finalized = finalizePlan(checked, existingPaths);
 
   let renames = 0;

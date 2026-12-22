@@ -150,6 +150,7 @@ function harness() {
     seasons,
     opts: {
       readMoves: () => [] as { from: string; to: string; bytes: number }[],
+      readOrderings: async () => new Map<string, { value: string; offers: [] }>(),
       fetchSeason: async (id: number, season: number) => {
         seasons.push(`${id}/${season}`);
         return S6.map(([episode, title, minutes]) => ({ season, episode, title, minutes }));

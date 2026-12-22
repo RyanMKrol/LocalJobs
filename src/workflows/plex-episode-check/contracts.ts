@@ -1,6 +1,7 @@
-// The data the two plex-episode-check stages hand over, in the work_items ledger:
+// The data the plex-episode-check stages hand over, in the work_items ledger:
 //
-//   survey ──seasons──▶ correct
+//   order ──orders──▶ survey ──seasons──▶ correct
+//     └─────────────orders──────────────────▲
 import { fromChecks, ledgerArtifact, successRows } from '../../engine/index.js';
 import { pathKey, posixDirname } from '../plex-rename/naming.js';
 import type { FileMove } from './moves.js';
@@ -107,6 +108,52 @@ export const correctedSeasons = ledgerArtifact({
     return { id: r.itemKey, title: d?.name ?? r.itemKey, fields: d ? [
       { label: 'Files renamed', value: String(d.moves.length) },
       { label: 'Plex shows the new numbers', value: d.seenInPlex ? 'yes' : 'not yet when the run ended' },
+    ] : [] };
+  }),
+});
+
+/**
+ * switched: Plex now numbers the show by this order. ready: certain, but not switched yet (the cap, or the off switch).
+ * person: another order looks better, and somebody has to look.
+ */
+export interface OrderDetail {
+  name: string;
+  verdict: 'switched' | 'ready' | 'person';
+  /** TMDB's name for the order, and what Plex calls it in the show's setting. */
+  order: string;
+  value: string;
+  files: number;
+  /** How many files get another episode with it. */
+  changed: number;
+  example: string;
+  problems: string[];
+  /** switched: the folder with the undo record and the posters. */
+  record?: string;
+  switchedAt?: string;
+}
+
+const ORDER_VERDICTS: Record<OrderDetail['verdict'], string> = { switched: 'Switched', ready: 'Can be switched', person: 'Needs a person' };
+const SWITCHED_KNOWN = 'Every switched show has an undo record.';
+
+export const showOrders = ledgerArtifact({
+  key: 'plex-episode-check-order',
+  description: "Every show whose files follow another TMDB episode order than the one Plex uses, and whether it was switched. One ledger row per show.",
+  readRows: successRows,
+  check(rows) {
+    const bad = rows.filter((r) => { const d = r.detail as OrderDetail | null; return d?.verdict === 'switched' && !d.record; });
+    return fromChecks([{ label: SWITCHED_KNOWN, ok: bad.length === 0, actual: bad.length === 0 ? `${rows.length} show(s)` : bad.map((r) => r.itemKey).join(', ') }], `${rows.length} show(s)`);
+  },
+  summary: (rows) => {
+    const n = (v: OrderDetail['verdict']) => rows.filter((r) => (r.detail as OrderDetail | null)?.verdict === v).length;
+    return `${n('switched')} switched, ${n('ready')} can be switched, ${n('person')} need a person`;
+  },
+  items: (rows) => rows.map((r) => {
+    const d = r.detail as OrderDetail | null;
+    return { id: r.itemKey, title: d?.name ?? r.itemKey, fields: d ? [
+      { label: 'Verdict', value: ORDER_VERDICTS[d.verdict] },
+      { label: 'Episode order', value: d.order },
+      { label: 'Files that get another episode', value: `${d.changed} of ${d.files}` },
+      ...(d.problems.length > 0 ? [{ label: 'Why it needs a person', value: d.problems.join(' · ') }] : []),
     ] : [] };
   }),
 });

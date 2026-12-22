@@ -1,6 +1,6 @@
 import type { JobContext } from '../../../core/types.js';
 import { markWorkItem, pruneSnapshotRows } from '../../../db/store.js';
-import { fetchCatalogueSeason, type SeasonFetcher } from '../../plex-rename/catalogue.js';
+import { fetchCatalogueSeason, fetchEpisodeOrder, fetchShowOrderings, hasOwnOrder, seasonReader, type OrderFetcher, type OrderingReader, type SeasonFetcher } from '../../plex-rename/catalogue.js';
 import { plexRenameConfig } from '../../plex-rename/config.js';
 import { checkShowIdentity, HOLDS_TO_REPORT, type CatalogueEpisode, type Hold, type IdentityFile } from '../../plex-rename/identity.js';
 import { fetchSections } from '../../plex-rename/lib.js';
@@ -10,15 +10,21 @@ import { walkLibraryParts, type PlexFetchOverrides } from '../../plex-rename/sta
 import { recordedMoves } from '../../plex-rename/stages/plan.js';
 import type { DiscoverDetail } from '../../plex-rename/types.js';
 import { episodeCheckConfig } from '../config.js';
-import { unsound, type SeasonDetail } from '../contracts.js';
+import { ledgerSuccessRows } from '../../plex-rename/stages/ledger.js';
+import { unsound, type OrderDetail, type SeasonDetail } from '../contracts.js';
 import { readRecords, type CorrectionRecord } from '../moves.js';
 import { solveSeason } from '../solve.js';
+import { JOB_NAME as ORDER_JOB } from './order.js';
 
 export const JOB_NAME = 'plex-episode-check-survey';
 
 export interface SurveyOverrides {
   plex?: PlexFetchOverrides;
   fetchSeason?: SeasonFetcher;
+  fetchOrder?: OrderFetcher;
+  readOrderings?: OrderingReader;
+  /** What the order stage found, by show. */
+  readOrders?: () => { itemKey: string; detail: unknown }[];
   readMoves?: () => MoveRecord[];
   readCorrections?: () => CorrectionRecord[];
 }
@@ -101,6 +107,9 @@ export async function runSurvey(ctx: JobContext, opts: SurveyOverrides = {}): Pr
   );
   ctx.log(`Seasons corrected before: ${corrections.length}.`);
 
+  const orderings = await (opts.readOrderings ?? fetchShowOrderings)([...shows.keys()]);
+  const orders = new Map((opts.readOrders ?? (() => ledgerSuccessRows(ORDER_JOB)))().map((r) => [r.itemKey, r.detail as OrderDetail]));
+
   // ── TMDB and the check, show by show ──
   const unreadSeasons: string[] = [];
   const found: { key: string; detail: SeasonDetail }[] = [];
@@ -113,10 +122,13 @@ export async function runSurvey(ctx: JobContext, opts: SurveyOverrides = {}): Pr
     const seasons = new Set(rows.flatMap((d) => (d.episodes ?? []).map((e) => e.season)).filter((s) => s >= 0 && s < 1900));
     const catalogue = new Map<number, CatalogueEpisode[] | null>();
     const unread = new Set<number>();
+    const ordering = orderings.get(showKey);
+    const otherOrder = orders.get(showKey);
     if (show.tmdbId !== undefined) {
+      const readSeason = seasonReader(ordering, show.tmdbId, fetchSeason, opts.fetchOrder ?? fetchEpisodeOrder);
       for (const s of seasons) {
         try {
-          catalogue.set(s, await fetchSeason(show.tmdbId, s));
+          catalogue.set(s, await readSeason(s));
         } catch (err) {
           unread.add(s);
           unreadSeasons.push(`${show.title} season ${s}`);
@@ -141,10 +153,19 @@ export async function runSurvey(ctx: JobContext, opts: SurveyOverrides = {}): Pr
       if (held.length === 0) continue;
       const wrong = held.filter((h) => h.reason !== 'plex-out-of-date');
       const first = wrong.find((h) => h.reason !== 'season-on-hold') ?? held[0];
+      // Renumbering to the usual list would be wrong for a show that belongs in another order (Freaks and Geeks
+      // would end up in broadcast order), so those are never corrected here.
+      const orderProblem = hasOwnOrder(ordering)
+        ? 'the show has an episode order of its own in Plex'
+        : otherOrder && otherOrder.verdict !== 'switched'
+          ? `another episode order ("${otherOrder.order}") may fit this show better`
+          : null;
       const settled =
         wrong.length === 0
           ? { problems: [], moves: [], expect: [] }
-          : settleSeason(at.map((x) => x.d), at.map((x) => x.f), catalogue.get(s) ?? null, roots, correctedBefore);
+          : orderProblem
+            ? { problems: [orderProblem], moves: [], expect: [] }
+            : settleSeason(at.map((x) => x.d), at.map((x) => x.f), catalogue.get(s) ?? null, roots, correctedBefore);
       const detail: SeasonDetail = {
         name: `${show.title} season ${s}`,
         verdict: wrong.length === 0 ? 'refresh' : settled.moves.length > 0 ? 'correct' : 'person',

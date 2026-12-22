@@ -15,6 +15,15 @@ export const episodeCheckConfig = {
   correctEnabled: process.env.PLEX_EPISODE_CORRECT_ENABLED === '1',
   /** How many seasons one run may correct. */
   maxSeasonsPerRun: Number(process.env.PLEX_EPISODE_CORRECT_MAX_SEASONS ?? '3'),
+  /** One folder per show given another episode order: the undo record and its posters. Outside `out`, like the corrections. */
+  ordersDir: resolve(dataDir, 'orders'),
+  /** On unless set to 0: a show whose files certainly follow another TMDB order is switched to it. */
+  orderEnabled: process.env.PLEX_EPISODE_ORDER_ENABLED !== '0',
+  /** How many shows one run may switch. */
+  maxOrdersPerRun: Number(process.env.PLEX_EPISODE_ORDER_MAX_SHOWS ?? '5'),
+  /** How long to wait for Plex to show a switched show's titles before putting the old order back. */
+  orderTimeoutMs: 10 * 60_000,
+  orderPollMs: 10_000,
   /** How long to wait for Plex to show the corrected files before saying it has not. */
   confirmTimeoutMs: 20 * 60_000,
   confirmPollMs: 30_000,

@@ -263,8 +263,10 @@ once a week, corrects the seasons it can be certain about, and sends the one not
 - **Doubt means hold, never guess.** The check never proposes a different number.
 - **No title in the original name is not doubt.** Most anime releases have only a number. Those are
   checked by running time alone, so a same-length mix-up in such a season is not detectable.
-- **TMDB is ignored for a season whose titles don't agree with Plex's** (a show set to another
-  ordering), so a deliberate choice in Plex is not reported as an error.
+- **A show with an episode order of its own in Plex is compared with that order** (`seasonReader` in
+  `catalogue.ts`), so a deliberate choice, or a switch made by `plex-episode-check`, is not reported as
+  an error. An order that is not TMDB's can't be read, and neither is a season whose titles don't agree
+  with Plex's: those are checked against Plex's own titles only.
 
 **`data/original-names.ndjson`** (`original-names.ts`) is append-only and outside `data/out/`, so
 "Clear output data" does not remove it. Chains are followed by path AND size, because renumbering

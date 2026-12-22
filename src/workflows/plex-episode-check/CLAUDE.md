@@ -8,19 +8,56 @@ count a season differently (a double episode counted once or twice, another runn
 Plex shows the wrong episode. `plex-rename` spots that (`identity.ts`) and leaves the file alone, but
 only for files waiting to be renamed, and it never works out the right number. This workflow does both.
 
+Sometimes the files are right and Plex is reading the wrong list. TMDB keeps several orders for many
+shows (as broadcast, DVD, by season), and Plex has a setting per show for which one to use. Those shows
+are switched first, which touches no file. Example: TMDB files both parts of Inside Job as season 1, so
+Plex called all of season 2 "Episode 1", "Episode 2". With the order "Parts" every title was there.
+
 ## Stages
 
 | Stage | Depends on | Inputs | Outputs |
 |---|---|---|---|
-| `plex-episode-check-survey` | nothing | none | `seasons` (`plex-episode-check-survey`) |
-| `plex-episode-check-correct` | survey | `seasons` | `corrected` (`plex-episode-check-correct`) |
+| `plex-episode-check-order` | nothing | none | `orders` (`plex-episode-check-order`) |
+| `plex-episode-check-survey` | order | `orders` | `seasons` (`plex-episode-check-survey`) |
+| `plex-episode-check-correct` | survey, order | `seasons`, `orders` | `corrected` (`plex-episode-check-correct`) |
 
-Both artifacts are ledgers. `survey` is read-only and re-records one row per doubtful season every run
+All three artifacts are ledgers. `order` changes one setting in Plex and may put posters back. `survey` is read-only and re-records one row per doubtful season every run
 (pruned when the read was complete). Verdicts: `correct` (with the exact renames), `person` (with the
 reasons), `refresh` (the numbers are right, Plex shows an old title). `correct` is the only stage that
 touches files. Sunday 05:45 (inside the quiet hours), `after` plex-rename and the poster backup and lock.
 
-## What counts as certain (`solve.ts`)
+## Another episode order (`orders.ts`, `switching.ts`)
+
+A show is compared with its other orders only when the usual list gets one of its files wrong. It is
+switched when **one order fits every file, and the title each file arrived with proves every episode that
+would change**. There is no "best fit": a nearly right order still gives wrong titles. Rehearsed on the
+real library of 22 December 2026 (650 shows): 6 certain, 18 for a person, none of the 6 wrong by eye.
+
+- **Numbers and lengths are not proof.** Any list of the right length fits an anime season whose files
+  have no titles. Those go to the owner.
+- **Orders that agree about every file are one answer** (TMDB often has the same list twice). The one
+  split into seasons is chosen, because it keeps up with a show that is still running.
+- **Only orders in the show's own Plex menu count.** A show with an order already set is left alone.
+- **A watched mark or resume point on an episode that would change** leaves it for a person.
+
+What a switch does, in order: save the old setting and every poster of the show (`data/orders/<when>-<show>/`),
+set `showOrdering`, read it back, refresh the show, wait until Plex shows every title the order promises
+(10 minutes at most), and put back any poster Plex replaced. Plex matches the episodes again after a
+switch, and a season that had no match before loses its poster even when it is locked (Inside Job season 2,
+2026-12-22). If the titles don't come, the old setting and the posters go back and the show is never tried
+again. A record still `started` at the next run is a crash, and is put back first.
+
+On by default, at the owner's request (22 December 2026): the rehearsal stood in for a report-only period.
+`PLEX_EPISODE_ORDER_ENABLED=0` turns it off, `PLEX_EPISODE_ORDER_MAX_SHOWS` (5) caps a run.
+
+`survey` and `plex-rename` compare a show with the order it has in Plex, not with the usual one. `survey`
+never renumbers a show that has its own order or that may need one: Freaks and Geeks would end up in
+broadcast order.
+
+By hand: `npx tsx scripts/plex-episode-order.ts` lists the suggestions, `switch "<show>"` says yes to one,
+`undo "<show>"` takes one back. Both are a dry run until `--apply`.
+
+## What counts as certain about a number (`solve.ts`)
 
 A whole season or nothing. Every file must have a title in the name it ARRIVED with that matches
 exactly one TMDB entry (or run of entries), a running time that agrees, and a number no other file
@@ -40,7 +77,7 @@ episode, files in more than one folder, a file that would change folder, **an ep
 or a resume point** (marks belong to the episode, so they would end up on the wrong one; only the token's
 own account is visible), and **files that were corrected before**.
 
-## Safety rules (don't weaken these)
+## Safety rules for renaming (don't weaken these)
 
 1. **Off by default.** `PLEX_EPISODE_CORRECT_ENABLED=1` turns it on, and
    `PLEX_EPISODE_CORRECT_MAX_SEASONS` (3) caps a run.
@@ -59,7 +96,7 @@ whether it did. It does not undo when Plex is slow: the next survey looks again.
 
 ## Telling the owner
 
-One message per run (`ctx.announce`), only with news: what was corrected, what would be (switched off), and what newly needs
+One message per run (`ctx.announce`), only with news: which shows got another order or may need one, what was corrected, what would be (switched off), and what newly needs
 a person. `plex-episode-check-told` records what was announced, so "Clear output data" makes it announce
 everything again and does nothing worse. `data/out/report.md` always has the full list.
 
@@ -70,6 +107,7 @@ reversal, with `--apply` it makes it.
 
 ## Testing
 
-`solve.test.ts` (the rules above on real season shapes), `moves.test.ts` (ordering, swaps, rollback, how
+`orders.test.ts` and `stages/order.test.ts` (the order rules, and a fake Plex that drops posters as the real one
+did), `solve.test.ts` (the rules above on real season shapes), `moves.test.ts` (ordering, swaps, rollback, how
 far a crash got, undo) and `stages/check.test.ts` (both stages on a fake Plex that takes its numbers from
 the file names, as the real one does). Nothing touches a real Plex or disk.
