@@ -11,7 +11,9 @@ play counts, so the table is the only history there is. `artist-genres` reads it
 ## The log
 
 One row per play, keyed by `played_at` and `track_id`, through `src/db/store/spotify.ts`. A row holds
-the track, its artists, the album with its artists and track count, and the length. It is a table
+the track, its artists, the album with its artists and track count, the length, and where it was
+played from (`context_type` and `context_uri`: an album, a playlist and so on), kept since 22 December
+2026 and not used by anything yet. It is a table
 and not a file under `data/out` because it cannot be rebuilt: "Clear output data" leaves it alone, and
 nothing trims it.
 
@@ -29,7 +31,8 @@ Things to keep:
 ## Albums
 
 After storing the plays, the poll looks up each album in the log it has not seen before (up to 100 a
-run, 20 to a request) and saves its type and whole track list in `spotify_albums`. `artist-genres`
+run, 20 to a request) and saves its type and whole track list, with each track's disc and track
+number, in `spotify_albums`. Albums saved before positions were kept are looked up once more. `artist-genres`
 needs both to tell a full listen. An album Spotify no longer has is saved with no type and no
 tracks, so it is not asked for again. A failed lookup only logs a warning: the plays are already
 stored, and the next hour tries again.

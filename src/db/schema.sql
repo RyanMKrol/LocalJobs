@@ -330,6 +330,8 @@ CREATE TABLE IF NOT EXISTS spotify_plays (
   album_artists_json TEXT NOT NULL,          -- [{ id, name }] of the album
   album_total_tracks INTEGER NOT NULL,
   duration_ms        INTEGER NOT NULL,
+  context_type       TEXT,                   -- where it was played from: album, playlist, artist, ...; NULL before 22 Dec 2026 or when Spotify gives none
+  context_uri        TEXT,
   PRIMARY KEY (played_at, track_id)
 );
 
@@ -341,7 +343,7 @@ CREATE TABLE IF NOT EXISTS spotify_albums (
   album_type   TEXT,                           -- album, single (also EPs) or compilation; NULL when Spotify no longer has it
   total_tracks INTEGER NOT NULL,
   artists_json TEXT NOT NULL,                  -- [{ id, name }]
-  tracks_json  TEXT NOT NULL,                  -- [{ id, name }] in album order
+  tracks_json  TEXT NOT NULL,                  -- [{ id, name, disc, number }] in album order
   fetched_at   TEXT NOT NULL
 );
 

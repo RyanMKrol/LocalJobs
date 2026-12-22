@@ -15,8 +15,15 @@ export const artistGenresConfig = {
 
   /** An artist gets a card once one of their albums has been played start to finish this many times, ever. */
   minFullListens: envInt('ARTIST_GENRES_MIN_FULL_LISTENS', 5),
-  /** A full listen: this share of the album's tracks played. Allows a skipped track or two, and no song on repeat. */
-  trackCoverage: 0.8,
+  /** A full listen is one run through the album in order (select.ts) that covers this share of its tracks. */
+  minCoverage: 0.6,
+  /** A pause longer than this ends a run. */
+  maxGapHours: 4,
+  /** One track from elsewhere between two of the album's (a song queued mid-album) is allowed, as often as it
+   *  happens. This many in a row are allowed; one more ends the run. */
+  maxInterruptingPlays: 1,
+  /** Playing the same track again straight away does not end a run; it counts once. Going back further does. */
+  allowImmediateRepeat: true,
   /** Spotify files EPs as singles: one with this many tracks counts as an album. Compilations never do. */
   minSingleTracks: 4,
 
@@ -40,3 +47,11 @@ export const noteType: AnkiModel = {
     '.artist { font-size: 32px; font-weight: 600; }\n' +
     '.source { margin-top: 16px; font-size: 14px; opacity: 0.6; }',
 };
+
+/** The listening rules in the shape `countAlbums` takes. */
+export const listenRules = () => ({
+  minCoverage: artistGenresConfig.minCoverage,
+  maxGapMs: artistGenresConfig.maxGapHours * 3_600_000,
+  maxInterruptingPlays: artistGenresConfig.maxInterruptingPlays,
+  allowImmediateRepeat: artistGenresConfig.allowImmediateRepeat,
+});

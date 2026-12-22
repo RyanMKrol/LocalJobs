@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JobContext } from '../../core/types.js';
-import { insertSpotifyPlays, type SpotifyAlbum, type SpotifyPlay } from '../../db/store.js';
+import { insertSpotifyPlays, saveSpotifyAlbums, type SpotifyAlbum, type SpotifyPlay } from '../../db/store.js';
 import { readJsonFile } from '../../engine/index.js';
 import type { AnkiClient, AnkiNote } from '../../services/anki-client.js';
 import type { runClaude } from '../../services/claude.js';
 import { renderNote, unescapeHtml } from './card.js';
 import { artistGenresConfig as cfg, noteType } from './config.js';
 import type { Store } from './contracts.js';
-import { artistsOf, baseTitle, countAlbums, coverageLine, fullListens, whyNot } from './select.js';
+import { artistsOf, baseTitle, countAlbums, progressLine, whyNot } from './select.js';
 import { findAlbums } from './stages/albums.js';
 import { findNewArtists } from './stages/artists.js';
 import { runCandidates } from './stages/candidates.js';
@@ -31,68 +31,98 @@ function album(name: string, totalTracks: number, tracks: number[], artists = [n
 /** Every track from 1 to n, `times` times over. */
 const through = (n: number, times: number) => Array.from({ length: times }, () => Array.from({ length: n }, (_, i) => i + 1)).flat();
 const RULES = { minFullListens: 5, minSingleTracks: 4 };
-const verdict = (plays: SpotifyPlay[], details = new Map<string, SpotifyAlbum>()) => whyNot(countAlbums(plays, 0.8, details)[0], RULES);
-const details = (id: string, albumType: string, names: string[]): [string, SpotifyAlbum] =>
-  [`al-${id}`, { id: `al-${id}`, name: id, albumType, totalTracks: names.length, artists: [], tracks: names.map((n, i) => ({ id: `${id}-x${i}`, name: n })) }];
+const R = { minCoverage: 0.6, maxGapMs: 4 * 3_600_000, maxInterruptingPlays: 1, allowImmediateRepeat: true };
+const names = (n: number) => Array.from({ length: n }, (_, i) => `Track ${i + 1}`);
+/** What the poll would have saved for album `id`: its type and tracks, in order. */
+const details = (id: string, albumType: string, trackNames: string[], disc?: (i: number) => number): [string, SpotifyAlbum] =>
+  [`al-${id}`, { id: `al-${id}`, name: id, albumType, totalTracks: trackNames.length, artists: [],
+    tracks: trackNames.map((n, i) => ({ id: `${id}-x${i}`, name: n, disc: disc?.(i), number: i + 1 })) }];
+const listen = (plays: SpotifyPlay[], d: [string, SpotifyAlbum][], rules = R) => countAlbums(plays, rules, new Map(d))[0];
+const full = (plays: SpotifyPlay[], d: [string, SpotifyAlbum][], rules = R) => listen(plays, d, rules).fullListens;
+const A10 = [details('A', 'album', names(10))];
 const candidate = (name: string, genres: string[]): Candidate => ({
   id: `id-${name}`, name, album: `${name} LP`, month: 'Dec 2026', mbid: 'm', matchedBy: 'spotify-link', genres: genres.map((g) => ({ name: g, count: 1 })),
 });
 
-test('a full listen is the play count 80% of the tracks reach', () => {
-  assert.equal(fullListens([5, 5, 5, 5, 5, 5, 5, 5, 4, 0], 10, 0.8), 5, 'two short tracks are allowed');
-  assert.equal(fullListens([5, 5, 5, 5, 5, 5, 5, 4, 4, 4], 10, 0.8), 4, 'a third is not');
-  assert.equal(fullListens([40, 1], 10, 0.8), 0, 'a song on repeat is not the album');
-  assert.equal(fullListens([3, 3, 3], 3, 0.8), 3);
-  assert.equal(fullListens([], 0, 0.8), 0);
+test('a full listen is one run in order over 60% of the tracks; skipping is fine', () => {
+  assert.equal(full(album('A', 10, [1, 2, 3, 5, 6, 7]), A10), 1, 'six of ten, one skipped');
+  assert.equal(full(album('A', 10, [1, 2, 4, 6, 8]), A10), 0, 'five of ten is not enough');
+  assert.equal(full(album('A', 10, [3, 4, 5, 6, 7, 8]), A10), 1, 'it need not start at the first track');
+  assert.deepEqual([listen(album('A', 10, through(10, 1)), A10).bestRun], [10]);
 });
 
-test('an album counts at five full listens, not at four, nor for one song on repeat', () => {
-  assert.equal(verdict(album('A', 10, through(10, 5))), null);
-  assert.match(verdict(album('B', 10, through(10, 4)))!, /4 full listen\(s\), needs 5/);
-  assert.equal(verdict(album('D', 10, [...through(8, 5), 9, 10])), null, 'eight tracks of ten, five times');
-  assert.match(verdict(album('E', 10, Array(60).fill(1)))!, /0 full listen/);
-  assert.match(verdict(album('F', 0, [1, 2]))!, /no track count/);
+test('shuffle gets no credit, and going back to an earlier track ends the run', () => {
+  assert.equal(full(album('A', 10, [3, 1, 7, 2, 9, 4, 8, 5, 10, 6]), A10), 0);
+  const back = listen(album('A', 10, [1, 2, 3, 4, 2, 5, 6, 7, 8]), A10);
+  assert.deepEqual([back.fullListens, back.bestRun], [0, 5], 'four, then five from the second play of track 2');
 });
 
-test('editions are one album, measured against the smallest, with tracks matched by name', () => {
+test('the same track again straight away counts once and the run goes on, unless that is switched off', () => {
+  const plays = album('A', 10, [1, 2, 2, 3, 4, 5, 6]);
+  assert.equal(full(plays, A10), 1);
+  assert.equal(full(plays, A10, { ...R, allowImmediateRepeat: false }), 0);
+});
+
+test('a pause of more than four hours ends the run, a shorter one does not', () => {
+  const first = album('A', 10, [1, 2, 3]);
+  assert.equal(full([...first, ...album('A', 10, [4, 5, 6], ['A'], { day: '2026-12-11' })], A10), 0);
+  assert.equal(full([...first, ...album('A', 10, [4, 5, 6])], A10), 1);
+});
+
+test('one queued song from elsewhere is allowed, as often as it happens; two in a row end the run', () => {
+  const d = [...A10, details('Z', 'album', names(10))];
+  const z = () => album('Z', 10, [1]);
+  assert.equal(full([...album('A', 10, [1, 2, 3]), ...z(), ...album('A', 10, [4, 5, 6])], d), 1, 'one queued song');
+  assert.equal(full([...album('A', 10, [1, 2, 3]), ...z(), ...z(), ...album('A', 10, [4, 5, 6])], d), 0, 'two in a row');
+  const several = [...album('A', 10, [1, 2]), ...z(), ...album('A', 10, [3, 4]), ...z(), ...album('A', 10, [5]), ...z(), ...album('A', 10, [6])];
+  const a = listen(several, d);
+  assert.deepEqual([a.fullListens, a.bestRun], [1, 6], 'several single songs, none of them counted');
+  assert.equal(full([...album('A', 10, [1, 2, 3]), ...z(), ...z(), ...album('A', 10, [4, 5, 6])], d, { ...R, maxInterruptingPlays: 2 }), 1);
+});
+
+test('a two-disc album is ordered by disc, then track', () => {
+  // Disc 2's tracks are listed first, as if Spotify had sent them out of order.
+  const d: [string, SpotifyAlbum] = [`al-M`, { id: 'al-M', name: 'M', albumType: 'album', totalTracks: 6, artists: [], tracks: [
+    { id: 'm4', name: 'Track 4', disc: 2, number: 1 }, { id: 'm5', name: 'Track 5', disc: 2, number: 2 }, { id: 'm6', name: 'Track 6', disc: 2, number: 3 },
+    { id: 'm1', name: 'Track 1', disc: 1, number: 1 }, { id: 'm2', name: 'Track 2', disc: 1, number: 2 }, { id: 'm3', name: 'Track 3', disc: 1, number: 3 },
+  ] }];
+  assert.equal(full(album('M', 6, [1, 2, 3, 4, 5, 6]), [d]), 1);
+  assert.equal(full(album('M', 6, [4, 5, 6, 1, 2, 3]), [d]), 0);
+});
+
+test('editions are one album, measured against the smallest; bonus tracks neither count nor end a run', () => {
   assert.equal(baseTitle('OK Computer (Collector\'s Edition)'), 'ok computer');
   assert.equal(baseTitle('Rumours - 2004 Remaster'), 'rumours');
   assert.equal(baseTitle('Help! [Remastered]'), 'help!');
   assert.equal(baseTitle('Songs (For Lovers)'), 'songs (for lovers)', 'only edition words are taken off');
   assert.equal(baseTitle('Live - at Leeds'), 'live - at leeds');
-  const plays = [
-    ...album('G', 10, through(10, 3), ['G'], { id: 'std', title: 'Gold' }),
-    ...album('G', 14, through(14, 2), ['G'], { id: 'dlx', title: 'Gold (Deluxe Edition)' }),
-  ];
-  const [a, ...rest] = countAlbums(plays, 0.8);
-  assert.equal(rest.length, 0);
-  assert.deepEqual([a.editions, a.totalTracks, a.fullListens], [2, 10, 5], 'the deluxe bonus tracks do not hold it back');
-  const other = countAlbums([...album('G', 10, through(10, 3), ['G'], { id: 'x', title: 'Gold' }), ...album('H', 10, through(10, 3), ['H'], { id: 'y', title: 'Gold' })], 0.8);
+  const d = [details('G1', 'album', names(10)), details('G2', 'album', [...names(5), 'Bonus', ...names(10).slice(5)])];
+  const deluxe = (tracks: number[]) => album('G', 11, tracks, ['G'], { id: 'G2', title: 'Gold (Deluxe Edition)' })
+    .map((p) => ({ ...p, trackName: p.trackName === 'Track 99' ? 'Bonus' : p.trackName }));
+  const g = listen([...album('G', 10, [1], ['G'], { id: 'G1', title: 'Gold' }), ...deluxe([1, 2, 3, 4, 5, 99, 6])], d);
+  assert.deepEqual([g.editions, g.totalTracks, g.fullListens, g.bestRun], [2, 10, 1, 6]);
+  const other = countAlbums([...album('G', 10, [1], ['G'], { id: 'x', title: 'Gold' }), ...album('H', 10, [1], ['H'], { id: 'y', title: 'Gold' })], R);
   assert.equal(other.length, 2, 'the same title by another artist is another album');
 });
 
-test('the real track list: unplayed tracks count as 0, bonus tracks are left out, and the type decides', () => {
-  const names = (n: number) => Array.from({ length: n }, (_, i) => `Track ${i + 1}`);
-  // Spotify said 4 tracks on each play, but the album really has 10: playing 4 of them is not a listen.
-  assert.match(verdict(album('K', 4, through(4, 5), ['K']), new Map([details('K', 'album', names(10))]))!, /0 full listen/);
-  // The standard edition's tracks, played from the deluxe one, count; its bonus tracks are ignored.
-  const plays = [...album('L', 12, through(12, 5), ['L'], { id: 'L2', title: 'L (Deluxe)' }), ...album('L', 10, [1], ['L'], { id: 'L1', title: 'L' })];
-  const [a] = countAlbums(plays, 0.8, new Map([details('L1', 'album', names(10)), details('L2', 'album', names(12))]));
-  assert.deepEqual([a.totalTracks, a.fullListens, a.trackListKnown], [10, 5, true]);
-  assert.match(verdict(album('M', 10, through(10, 5)), new Map([details('M', 'compilation', names(10))]))!, /compilation/);
-  assert.match(verdict(album('N', 3, through(3, 5)), new Map([details('N', 'single', names(3))]))!, /single of 3/);
-  assert.equal(verdict(album('O', 5, through(5, 5)), new Map([details('O', 'single', names(5))])), null, 'an EP of five counts');
+test('five full listens count, four do not; compilations, short singles and unknown track lists never do', () => {
+  const verdict = (plays: SpotifyPlay[], d: [string, SpotifyAlbum][]) => whyNot(listen(plays, d), RULES);
+  assert.equal(verdict(album('A', 10, through(10, 5)), A10), null);
+  assert.match(verdict(album('A', 10, through(10, 4)), A10)!, /4 full listen\(s\), needs 5/);
+  assert.match(verdict(album('C', 10, through(10, 5)), [details('C', 'compilation', names(10))])!, /compilation/);
+  assert.match(verdict(album('S', 3, through(3, 5)), [details('S', 'single', names(3))])!, /single of 3/);
+  assert.equal(verdict(album('E', 5, through(5, 5)), [details('E', 'single', names(5))]), null, 'an EP of five counts');
+  assert.match(verdict(album('U', 10, through(10, 5)), [])!, /not been looked up/);
 });
 
-test('the dry run\'s progress line', () => {
-  const [a] = countAlbums(album('P', 4, [1, 2, 3, 4, 1, 2, 3, 1]), 0.8);
-  assert.equal(coverageLine(a, 5), 'tracks with 1+/2+/3+/4+/5+ plays: 4/3/1/0/0 of 4, track list not fetched yet');
+test('the progress line', () => {
+  assert.equal(progressLine(listen(album('P', 10, [1, 2, 3, 1, 2]), [details('P', 'album', names(10))])), '0 full listen(s) in order; best run 3 of 10 tracks; 5 play(s)');
 });
 
 test('each artist appears once, with their most listened album; compilations are left out', () => {
   const albums = countAlbums([
-    ...album('Low', 2, [1, 2, 1, 2], ['X']), ...album('High', 1, [1, 1, 1, 1], ['X', 'Y']), ...album('Hits', 1, [1, 1], ['Various Artists']),
-  ], 0.8);
+    ...album('Low', 2, [1], ['X']), ...album('High', 1, [1], ['X', 'Y']), ...album('Hits', 1, [1, 1], ['Various Artists']),
+  ], R, new Map([details('Low', 'album', names(2)), details('High', 'album', names(1)), details('Hits', 'album', names(1))]));
   assert.deepEqual(artistsOf(albums).map((a) => [a.name, a.album, a.month]), [['X', 'High LP', 'Dec 2026'], ['Y', 'High LP', 'Dec 2026']]);
 });
 
@@ -136,6 +166,7 @@ test('end to end: one card per new artist, none for one in the deck, and nothing
   insertSpotifyPlays([
     ...album('Alpha', 2, through(2, 5)), ...album('Beta', 2, through(2, 5), ['Beta'], { day: '2026-01-01' }), ...album('Four', 4, through(4, 4)),
   ]);
+  saveSpotifyAlbums(['Alpha', 'Beta', 'Four'].map((n) => details(n, 'album', names(n === 'Four' ? 4 : 2))[1]));
   const anki = new FakeAnki(['beta']);
   const albums = findAlbums(() => {});
   assert.deepEqual(albums.map((a) => a.name).sort(), ['Alpha LP', 'Beta LP'], 'old plays count; four full listens do not');

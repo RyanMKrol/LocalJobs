@@ -9,15 +9,15 @@ export interface AlbumListen {
   editions: number;
   /** album, single (EPs too) or compilation, as Spotify files it. Null until the poll has looked it up. */
   albumType: string | null;
-  /** Whether totalTracks and trackPlays come from the real track list. */
+  /** Whether the poll has looked up the album's track list. */
   trackListKnown: boolean;
   plays: number;
-  /** The smallest edition's track count. */
+  /** The smallest edition's track count, from its track list. 0 until that has been looked up. */
   totalTracks: number;
-  /** The plays of each track that was played, most played first. */
-  trackPlays: number[];
-  /** Times played start to finish: see `fullListens` in select.ts. */
+  /** In-order runs through the album that covered enough of it: see `countAlbums` in select.ts. */
   fullListens: number;
+  /** The most tracks any one in-order run covered. */
+  bestRun: number;
   lastPlayedAt: string;
 }
 

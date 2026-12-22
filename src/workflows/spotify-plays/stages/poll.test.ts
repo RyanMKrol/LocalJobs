@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { JobContext } from '../../../core/types.js';
-import { listSpotifyAlbums, listSpotifyPlaysSince, spotifyPlayLog, type SpotifyPlay } from '../../../db/store.js';
+import { listSpotifyAlbums, listSpotifyPlaysSince, saveSpotifyAlbums, spotifyPlayLog, type SpotifyPlay } from '../../../db/store.js';
 import { SpotifyLoginError } from '../../../services/spotify-client.js';
 import { spotifyPlaysConfig } from '../config.js';
 import { readPollStatus, runPoll } from './poll.js';
@@ -14,7 +14,7 @@ const auth = { refreshToken: 'r', authorizedAt: '2026-12-01T00:00:00.000Z' };
 const at = (iso: string) => new Date(iso);
 const play = (playedAt: string, trackId = 't1'): SpotifyPlay => ({
   playedAt, trackId, trackName: trackId, artists: [{ id: 'a', name: 'A' }], albumId: 'al', albumName: 'Al',
-  albumArtists: [{ id: 'a', name: 'A' }], albumTotalTracks: 10, durationMs: 1,
+  albumArtists: [{ id: 'a', name: 'A' }], albumTotalTracks: 10, durationMs: 1, contextType: null, contextUri: null,
 });
 const pushes: string[] = [];
 let pushOk = true;
@@ -24,7 +24,7 @@ let albumsFail = false;
 const fetchAlbumList = async (ids: string[]) => {
   looked.push(ids);
   if (albumsFail) throw new Error('albums down');
-  return ids.map((id) => ({ id, name: id, albumType: 'album', totalTracks: 2, artists: [], tracks: [{ id: 't1', name: 't1' }, { id: 't2', name: 't2' }] }));
+  return ids.map((id) => ({ id, name: id, albumType: 'album', totalTracks: 2, artists: [], tracks: [{ id: 't1', name: 't1', disc: 1, number: 1 }, { id: 't2', name: 't2', disc: 1, number: 2 }] }));
 };
 const poll = (now: string, plays: SpotifyPlay[] | Error, a: typeof auth | null = auth) => runPoll(ctx, {
   now: at(now), auth: a, pushFn, fetchAlbumList, fetchPlays: async () => { if (plays instanceof Error) throw plays; return plays; },
@@ -108,4 +108,14 @@ test('each album is looked up once; a failed lookup costs no plays and is tried 
   await poll('2027-05-21T03:00:00Z', [fresh]);
   assert.deepEqual(looked, [['new-album'], ['new-album']]);
   assert.equal(listSpotifyAlbums().get('new-album')?.tracks.length, 2);
+});
+
+test('an album looked up before track positions were kept is looked up once more', async () => {
+  saveSpotifyAlbums([{ id: 'old-album', name: 'Old', albumType: 'album', totalTracks: 1, artists: [], tracks: [{ id: 'o1', name: 'o1' }] },
+    { id: 'gone-album', name: '', albumType: null, totalTracks: 0, artists: [], tracks: [] }]);
+  looked.length = 0;
+  const plays = [{ ...play('2027-05-22T00:00:00.000Z'), albumId: 'old-album' }, { ...play('2027-05-22T00:05:00.000Z'), albumId: 'gone-album' }];
+  await poll('2027-05-22T01:00:00Z', plays);
+  await poll('2027-05-22T02:00:00Z', plays);
+  assert.deepEqual(looked, [['old-album']], 'once, and never for an album Spotify no longer has');
 });

@@ -51,6 +51,10 @@ export function openDb(dbPath: string = config.dbPath): Database.Database {
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_runs_workflow ON runs(workflow_run_id)');
 
+  // Additive migration: where each Spotify play was played from (December 2026). Older rows stay NULL.
+  if (!hasColumn(db, 'spotify_plays', 'context_type')) db.exec('ALTER TABLE spotify_plays ADD COLUMN context_type TEXT');
+  if (!hasColumn(db, 'spotify_plays', 'context_uri')) db.exec('ALTER TABLE spotify_plays ADD COLUMN context_uri TEXT');
+
   // Additive migration: user-owned limit override flag on services (T018).
   if (!hasColumn(db, 'services', 'limits_overridden')) {
     db.exec('ALTER TABLE services ADD COLUMN limits_overridden INTEGER NOT NULL DEFAULT 0');

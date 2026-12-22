@@ -96,6 +96,7 @@ async function accessToken(o: ClientOptions): Promise<string> {
 interface RawArtist { id: string; name: string }
 interface RawPlay {
   played_at: string;
+  context?: { type?: string; uri?: string } | null;
   track: {
     id: string; name: string; duration_ms: number; artists: RawArtist[];
     album: { id: string; name: string; total_tracks: number; artists: RawArtist[] };
@@ -140,12 +141,14 @@ export async function fetchRecentPlays(o: ClientOptions = {}): Promise<SpotifyPl
     albumArtists: artists(i.track.album.artists),
     albumTotalTracks: i.track.album.total_tracks ?? 0,
     durationMs: i.track.duration_ms ?? 0,
+    contextType: i.context?.type ?? null,
+    contextUri: i.context?.uri ?? null,
   }));
 }
 
 interface RawAlbum {
   id: string; name: string; album_type: string; total_tracks: number; artists: RawArtist[];
-  tracks: { items: { id: string | null; name: string }[]; next: string | null };
+  tracks: { items: { id: string | null; name: string; disc_number?: number; track_number?: number }[]; next: string | null };
 }
 
 /**
@@ -171,7 +174,7 @@ export async function fetchAlbums(ids: string[], o: ClientOptions = {}): Promise
       }
       out.push({
         id: a.id, name: a.name, albumType: a.album_type ?? null, totalTracks: a.total_tracks ?? tracks.length,
-        artists: artists(a.artists), tracks: tracks.map((t) => ({ id: t.id ?? '', name: t.name })),
+        artists: artists(a.artists), tracks: tracks.map((t) => ({ id: t.id ?? '', name: t.name, disc: t.disc_number, number: t.track_number })),
       });
     }
   }

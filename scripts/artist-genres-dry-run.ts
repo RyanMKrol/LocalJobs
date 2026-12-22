@@ -5,7 +5,7 @@
  *   npm run artist-genres:dry-run                    # the real threshold, five full listens
  *   npm run artist-genres:dry-run -- --min-listens=1 # a lower one, to try the rest of the chain
  *
- * It starts with the albums closest to the threshold and how far each has got, track by track.
+ * It starts with the albums closest to the threshold: full in-order listens, and the best run so far.
  *
  * Run it from the main checkout: a worktree has its own empty database.
  */
@@ -15,7 +15,7 @@ import { isWorkItemDone } from '../src/db/store.js';
 import { ankiClient } from '../src/services/anki-client.js';
 import { fetchArtistGenres, normaliseName } from '../src/services/musicbrainz-client.js';
 import { artistGenresConfig as cfg } from '../src/workflows/artist-genres/config.js';
-import { artistsOf, coverageLine, whyNot } from '../src/workflows/artist-genres/select.js';
+import { artistsOf, progressLine, whyNot } from '../src/workflows/artist-genres/select.js';
 import { allAlbums, findAlbums } from '../src/workflows/artist-genres/stages/albums.js';
 import { artistsInDeck } from '../src/workflows/artist-genres/stages/artists.js';
 import { DELIVER_JOB } from '../src/workflows/artist-genres/stages/deliver.js';
@@ -31,7 +31,7 @@ console.log(`The ${top.length} most listened album(s), towards ${minListens} ful
 top.forEach((a, i) => console.log(
   `${String(i + 1).padStart(2)}. ${a.fullListens}/${minListens}  "${a.name}" by ${a.artists.map((x) => x.name).join(', ')}` +
   `${a.editions > 1 ? ` (${a.editions} editions)` : ''}  ${whyNot(a, { minFullListens: minListens, minSingleTracks: cfg.minSingleTracks }) ?? '✓ counts'}\n` +
-  `       ${a.plays} plays; ${coverageLine(a, minListens)}`));
+  `       ${progressLine(a)}`));
 console.log('');
 
 const albums = findAlbums(() => {}, minListens);

@@ -24,22 +24,33 @@ The ledger key in every stage is the Spotify artist id. A manual run can be limi
 gets a card once any one of their albums has been played start to finish five times
 (`ARTIST_GENRES_MIN_FULL_LISTENS`). Plays of different albums do not add up.
 
-- **A full listen** is the play count that 80% of the album's tracks have reached (`trackCoverage`):
-  sort the tracks' play counts, highest first, and take the one at position ceil(0.8 × tracks).
-  Unplayed tracks count as 0. A skipped track or two does not undo a listen, order and shuffle do
-  not matter, and one song on repeat is not the album.
+- **A full listen is one run through the album in order** (`countAlbums`). The owner chose this on
+  22 December 2026, so that a listen means the album, not its songs heard separately. Going through
+  the log oldest first, a run is consecutive plays of the album's tracks whose positions (disc, then
+  track) only go forward. Skipping tracks is fine. The run ends when:
+  - a track earlier than the last one is played (shuffle gets no credit)
+  - two tracks from outside the album are played in a row (`maxInterruptingPlays`). One on its own
+    (a song queued mid-album) is allowed as often as it happens, and does not count
+  - the pause between two plays is longer than four hours (`maxGapHours`)
+
+  Playing the same track again straight away does not end it and counts once
+  (`allowImmediateRepeat`). A run that covered 60% of the album's tracks (`minCoverage`) is a full
+  listen. A playlist that plays an album's tracks in order counts the same, since only the track
+  is known for certain.
 - **The track list is the real one.** `spotify-plays` looks up each album in the log once and keeps
-  its type and every track in `spotify_albums`. Until that has happened for an album, its played
-  tracks are counted against the track count on the plays, and the dry run says so.
+  its type and every track, with its disc and track number, in `spotify_albums`. An album whose
+  list has not been looked up yet gets no full listens; the poll does it within the hour.
 - **Editions are one album.** Plays of the same artist's album whose titles match once words like
   Deluxe, Expanded, Remastered or Anniversary are taken off (`baseTitle`) are merged. The album is
-  measured against the smallest edition's tracks, matched by name, so bonus tracks never hold it
-  back and their plays are not counted.
+  measured against the smallest edition's tracks, matched by name. A bonus track in the middle of a
+  run neither ends it nor counts towards it.
 - **What is an album.** Spotify's type `album`, or a `single` with four or more tracks (Spotify files
   EPs as singles). Compilations never count. A play from a playlist counts like any other: only the
   track matters.
 - **All history counts.** The log began on 21 December 2026, and the owner chose not to import
   older listening.
+- **What this cannot see.** Spotify does not say how long a track was played, so a track skipped
+  after a few seconds still moves a run forward. The owner will decide later whether that matters.
 
 The albums output holds only the albums that count, so a week with none writes the same empty list
 as before. Every stage then does nothing, and the engine settles the run as `skipped` with the
@@ -72,8 +83,8 @@ found in Anki's browser.
 ## Trying it without writing anything
 
 `npm run artist-genres:dry-run` from the main checkout starts with the ten most listened albums and
-how far each has got: full listens out of five, and how many tracks have reached one, two, three,
-four and five plays. Then it prints the cards it would make. Add `-- --min-listens=1` to try the rest
+how far each has got: full in-order listens out of five, and the most tracks any one run covered.
+Then it prints the cards it would make. Add `-- --min-listens=1` to try the rest
 of the chain with a lower bar. It calls MusicBrainz and Claude for real, and
 writes to neither Anki nor the ledger.
 

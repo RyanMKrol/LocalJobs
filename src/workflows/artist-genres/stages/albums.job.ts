@@ -7,8 +7,8 @@ export default defineStage({
   name: 'artist-genres-albums',
   description:
     'Reads the whole Spotify play log, which the spotify-plays workflow fills, and works out how many times each album ' +
-    'was played start to finish: the play count that 80% of its tracks have reached, so a skipped track or two is ' +
-    'allowed and a song on repeat is not an album. It counts against the album\'s real track list, which the poll fetches. ' +
+    'was played start to finish: runs through it in order (skipping is fine, and so is one queued song from elsewhere; ' +
+    'going back, two other tracks in a row or a pause of over four hours ends a run) that cover 60% of its tracks, against the real track list the poll fetches. ' +
     'Compilations are left out, and so are singles of fewer than four tracks (Spotify files EPs as singles). Playlist ' +
     'plays count like any other. Editions of one record (deluxe, remastered) count as one album, ' +
     'measured against the smallest. Keeps the albums at five full listens or more (ARTIST_GENRES_MIN_FULL_LISTENS) and ' +

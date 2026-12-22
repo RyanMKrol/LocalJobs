@@ -36,11 +36,17 @@ const login = () => saveSpotifyAuth({ refreshToken: 'old', authorizedAt: '2026-1
 test('maps plays, normalises the time, and skips local files', async () => {
   login();
   const local = { ...ITEM, track: { ...ITEM.track, id: null } };
-  const { fetchFn, calls } = fake(token(), [() => Response.json({ items: [ITEM, local] })]);
+  const fromAlbum = { ...ITEM, context: { type: 'album', uri: 'spotify:album:al1' } };
+  const { fetchFn, calls } = fake(token(), [() => Response.json({ items: [ITEM, local, fromAlbum] })]);
   const plays = await fetchRecentPlays({ fetchFn, authFile });
   assert.deepEqual(plays, [{
     playedAt: '2026-12-21T18:00:00.000Z', trackId: 't1', trackName: 'Movie', artists: [{ id: 'a1', name: 'Tom Misch' }],
     albumId: 'al1', albumName: 'Geography', albumArtists: [{ id: 'a1', name: 'Tom Misch' }], albumTotalTracks: 13, durationMs: 1000,
+    contextType: null, contextUri: null,
+  }, {
+    playedAt: '2026-12-21T18:00:00.000Z', trackId: 't1', trackName: 'Movie', artists: [{ id: 'a1', name: 'Tom Misch' }],
+    albumId: 'al1', albumName: 'Geography', albumArtists: [{ id: 'a1', name: 'Tom Misch' }], albumTotalTracks: 13, durationMs: 1000,
+    contextType: 'album', contextUri: 'spotify:album:al1',
   }]);
   assert.match(calls[1].url, /limit=50/);
   assert.equal((calls[1].init?.headers as Record<string, string>).Authorization, 'Bearer access');
@@ -92,17 +98,17 @@ test('albums: 20 to a request, further track pages followed, and an unknown id k
   const ids = Array.from({ length: 21 }, (_, i) => `al${i}`);
   const raw = (id: string, next: string | null = null) => ({
     id, name: id, album_type: 'album', total_tracks: 2, artists: [{ id: 'a', name: 'A', href: 'x' }],
-    tracks: { items: [{ id: `${id}-1`, name: 'One' }], next },
+    tracks: { items: [{ id: `${id}-1`, name: 'One', disc_number: 1, track_number: 1 }], next },
   });
   const { fetchFn, calls } = fake(token(), [
     () => Response.json({ albums: [raw('al0', 'https://api.spotify.com/v1/albums/al0/tracks?offset=50'), ...ids.slice(1, 19).map((id) => raw(id)), null] }),
-    () => Response.json({ items: [{ id: 'al0-2', name: 'Two' }], next: null }),
+    () => Response.json({ items: [{ id: 'al0-2', name: 'Two', disc_number: 2, track_number: 1 }], next: null }),
     () => Response.json({ albums: [raw('al20')] }),
   ]);
   const albums = await fetchAlbums(ids, { fetchFn, authFile });
   assert.deepEqual(calls.filter((c) => !c.url.includes('/api/token')).map((c) => c.url.replace('https://api.spotify.com/v1/', '')),
     [`albums?ids=${ids.slice(0, 20).join(',')}`, 'albums/al0/tracks?offset=50', 'albums?ids=al20']);
-  assert.deepEqual(albums[0].tracks, [{ id: 'al0-1', name: 'One' }, { id: 'al0-2', name: 'Two' }]);
+  assert.deepEqual(albums[0].tracks, [{ id: 'al0-1', name: 'One', disc: 1, number: 1 }, { id: 'al0-2', name: 'Two', disc: 2, number: 1 }]);
   assert.deepEqual([albums[19].id, albums[19].albumType, albums[19].tracks], ['al19', null, []]);
   assert.equal(albums.length, 21);
 });
