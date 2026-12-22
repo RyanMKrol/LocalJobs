@@ -19,7 +19,9 @@ export default defineStage({
   description:
     'Reads the last 50 tracks played on the owner\'s Spotify account and adds the ones not already there to the ' +
     'spotify_plays table: when it was played, the track, its artists, the album with its artists and track count, and ' +
-    'the length. A play is keyed by its time and track, so the overlap between two polls is never stored twice. It only ' +
+    'the length. It then looks up, once each, the albums of the log it has not seen before: their type and whole track ' +
+    'list, which artist-genres needs to tell a full listen of an album; if that fails it warns and tries again the next ' +
+    'hour. A play is keyed by its time and track, so the overlap between two polls is never stored twice. It only ' +
     'reads from Spotify. Until the one-time login has been done it logs what is missing and finishes without an error. ' +
     'If nothing it read was already in the log, plays may have been missed in between: it logs a warning and sends a push ' +
     'with the times. It also sends one push if the login stops working, and one when the login has two weeks left, since ' +

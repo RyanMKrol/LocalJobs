@@ -13,12 +13,12 @@ export const artistGenresConfig = {
   candidatesFile: resolve(dataDir, 'out', 'candidates.json'),
   picksFile: resolve(dataDir, 'out', 'picks.json'),
 
-  /** How far back plays count. */
-  windowDays: envInt('ARTIST_GENRES_WINDOW_DAYS', 30),
-  /** An album counts once its plays add up to this many times through. */
-  minListens: envInt('ARTIST_GENRES_MIN_LISTENS', 2),
-  /** Drop an album when one track has this share of its plays: a song on repeat, not an album. */
-  singleTrackRatio: 0.7,
+  /** An artist gets a card once one of their albums has been played start to finish this many times, ever. */
+  minFullListens: envInt('ARTIST_GENRES_MIN_FULL_LISTENS', 5),
+  /** A full listen: this share of the album's tracks played. Allows a skipped track or two, and no song on repeat. */
+  trackCoverage: 0.8,
+  /** Spotify files EPs as singles: one with this many tracks counts as an album. Compilations never do. */
+  minSingleTracks: 4,
 
   model: process.env.ARTIST_GENRES_MODEL ?? 'claude-sonnet-5',
   /** Artists per Claude call. */

@@ -1,7 +1,7 @@
 # CLAUDE.md: src/workflows/artist-genres/
 
-Every Sunday at 08:00 this workflow finds the albums the owner really listened to in the last 30
-days and adds one Anki card for each new artist, so that "what sort of music do you like?" gets
+Every Sunday at 08:00 this workflow finds the albums the owner has played start to finish five
+times and adds one Anki card for each new artist, so that "what sort of music do you like?" gets
 easier to answer. Front: the artist. Back: three genres, broad to specific, then a small line with
 the album and month that brought the artist in.
 
@@ -10,7 +10,7 @@ in Anki.
 
 | Stage | Inputs | Outputs |
 |---|---|---|
-| `artist-genres-albums` | none (reads the `spotify_plays` table) | `albums` (`listened-albums`, `data/out/albums.json`) |
+| `artist-genres-albums` | none (reads the `spotify_plays` and `spotify_albums` tables) | `albums` (`listened-albums`, `data/out/albums.json`) |
 | `artist-genres-artists` | `albums` | `artists` (`new-artists`, `data/out/new-artists.json`) |
 | `artist-genres-candidates` | `artists` | `candidates` (`genre-candidates`, `data/out/candidates.json`, cumulative) |
 | `artist-genres-pick` | `candidates` | `picks` (`genre-picks`, `data/out/picks.json`, cumulative) |
@@ -20,9 +20,30 @@ The ledger key in every stage is the Spotify artist id. A manual run can be limi
 
 ## What counts as listening to an album
 
-`select.ts`. Plays in the window divided by the album's track count must reach 2
-(`ARTIST_GENRES_MIN_LISTENS`), and no single track may have 70% or more of the plays. The plays come
-from `spotify-plays`, whose log began in December 2026, so nothing before that counts.
+`select.ts`, plain code with no model involved. The owner set the rule in December 2026: an artist
+gets a card once any one of their albums has been played start to finish five times
+(`ARTIST_GENRES_MIN_FULL_LISTENS`). Plays of different albums do not add up.
+
+- **A full listen** is the play count that 80% of the album's tracks have reached (`trackCoverage`):
+  sort the tracks' play counts, highest first, and take the one at position ceil(0.8 × tracks).
+  Unplayed tracks count as 0. A skipped track or two does not undo a listen, order and shuffle do
+  not matter, and one song on repeat is not the album.
+- **The track list is the real one.** `spotify-plays` looks up each album in the log once and keeps
+  its type and every track in `spotify_albums`. Until that has happened for an album, its played
+  tracks are counted against the track count on the plays, and the dry run says so.
+- **Editions are one album.** Plays of the same artist's album whose titles match once words like
+  Deluxe, Expanded, Remastered or Anniversary are taken off (`baseTitle`) are merged. The album is
+  measured against the smallest edition's tracks, matched by name, so bonus tracks never hold it
+  back and their plays are not counted.
+- **What is an album.** Spotify's type `album`, or a `single` with four or more tracks (Spotify files
+  EPs as singles). Compilations never count. A play from a playlist counts like any other: only the
+  track matters.
+- **All history counts.** The log began on 21 December 2026, and the owner chose not to import
+  older listening.
+
+The albums output holds only the albums that count, so a week with none writes the same empty list
+as before. Every stage then does nothing, and the engine settles the run as `skipped` with the
+reason "nothing to do", which sends no push.
 
 ## Finding the genres
 
@@ -50,8 +71,10 @@ found in Anki's browser.
 
 ## Trying it without writing anything
 
-`npm run artist-genres:dry-run` from the main checkout prints the albums and the cards it would make.
-Add `-- --min-listens=1` while the log is still short. It calls MusicBrainz and Claude for real, and
+`npm run artist-genres:dry-run` from the main checkout starts with the ten most listened albums and
+how far each has got: full listens out of five, and how many tracks have reached one, two, three,
+four and five plays. Then it prints the cards it would make. Add `-- --min-listens=1` to try the rest
+of the chain with a lower bar. It calls MusicBrainz and Claude for real, and
 writes to neither Anki nor the ledger.
 
 Services: `musicbrainz`, `claude-cli`, `anki` (AnkiConnect on port 8765).

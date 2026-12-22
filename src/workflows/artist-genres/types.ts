@@ -5,12 +5,19 @@ export interface AlbumListen {
   id: string;
   name: string;
   artists: SpotifyArtistRef[];
+  /** How many editions (deluxe, remaster, ...) were merged into this one. */
+  editions: number;
+  /** album, single (EPs too) or compilation, as Spotify files it. Null until the poll has looked it up. */
+  albumType: string | null;
+  /** Whether totalTracks and trackPlays come from the real track list. */
+  trackListKnown: boolean;
   plays: number;
+  /** The smallest edition's track count. */
   totalTracks: number;
-  /** plays / totalTracks */
-  listens: number;
-  /** The share of the plays that went to the most played track. */
-  topTrackShare: number;
+  /** The plays of each track that was played, most played first. */
+  trackPlays: number[];
+  /** Times played start to finish: see `fullListens` in select.ts. */
+  fullListens: number;
   lastPlayedAt: string;
 }
 

@@ -15,12 +15,12 @@ const isStore = (v: unknown) => v !== null && typeof v === 'object' && !Array.is
 
 export const listenedAlbums = jsonArtifact<AlbumListen[]>({
   key: 'listened-albums',
-  description: 'The albums played through at least twice in the last 30 days, not counting one song on repeat.',
+  description: 'The albums played start to finish at least five times, over the whole play log.',
   check: (v) => listCheck(v, 'albums'),
   summary: (v) => `${v.length} album(s)`,
   items: (v) => v.map((a) => ({
     id: a.id, title: a.name, subtitle: a.artists.map((x) => x.name).join(', '),
-    fields: [{ label: 'Listens', value: a.listens.toFixed(1) }, { label: 'Plays', value: String(a.plays) }],
+    fields: [{ label: 'Full listens', value: String(a.fullListens) }, { label: 'Plays', value: String(a.plays) }],
   })),
 });
 

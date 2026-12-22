@@ -1,10 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { push } from '../../../core/notifier.js';
-import { insertSpotifyPlays, spotifyPlayLog, type SpotifyPlay } from '../../../db/store.js';
+import { insertSpotifyPlays, saveSpotifyAlbums, spotifyAlbumsToFetch, spotifyPlayLog, type SpotifyAlbum, type SpotifyPlay } from '../../../db/store.js';
 import { readJsonFile, writeJsonFile, type JobContext } from '../../../engine/index.js';
 import {
-  LOGIN_LIFETIME_MS, RECENT_LIMIT, SpotifyLoginError, fetchRecentPlays, loadSpotifyAuth, spotifyCredentials, type SpotifyAuth,
+  LOGIN_LIFETIME_MS, RECENT_LIMIT, fetchAlbums, SpotifyLoginError, fetchRecentPlays, loadSpotifyAuth, spotifyCredentials, type SpotifyAuth,
 } from '../../../services/spotify-client.js';
 import { spotifyPlaysConfig as cfg } from '../config.js';
 
@@ -40,6 +40,7 @@ const clock = (iso: string) => new Date(iso).toLocaleString('en-GB', {
 export interface PollOptions {
   now?: Date;
   fetchPlays?: () => Promise<SpotifyPlay[]>;
+  fetchAlbumList?: (ids: string[]) => Promise<SpotifyAlbum[]>;
   auth?: SpotifyAuth | null;
   pushFn?: typeof push;
 }
@@ -112,6 +113,21 @@ export async function runPoll(ctx: JobContext, o: PollOptions = {}): Promise<Pol
     }
   }
   save();
+
+  // Look up each album once, for its type and its whole track list: artist-genres needs both to
+  // tell a full listen of an album. A failure here costs no plays, and the next hour tries again.
+  const toFetch = spotifyAlbumsToFetch(cfg.albumsPerPoll);
+  if (toFetch.length > 0) {
+    try {
+      const albums = await (o.fetchAlbumList ?? fetchAlbums)(toFetch);
+      saveSpotifyAlbums(albums, now);
+      for (const a of albums) {
+        ctx.log(a.albumType ? `  album details: "${a.name}", ${a.albumType}, ${a.tracks.length} tracks` : `  album details: ${a.id} is no longer on Spotify`);
+      }
+    } catch (e) {
+      ctx.log(`could not look up ${toFetch.length} album(s), trying again next hour: ${e instanceof Error ? e.message : String(e)}`, 'warn');
+    }
+  }
 
   const after = spotifyPlayLog();
   ctx.log(`fetched ${plays.length} play(s): ${added} new stored, ${plays.length - added} already in the log; newest play ${after.last ?? 'none'}; the log now holds ${after.plays}`);

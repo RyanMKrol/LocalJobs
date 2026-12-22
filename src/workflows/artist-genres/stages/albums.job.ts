@@ -6,10 +6,13 @@ import { albumArtistIds, findAlbums } from './albums.js';
 export default defineStage({
   name: 'artist-genres-albums',
   description:
-    'Reads the last 30 days of the Spotify play log, which the spotify-plays workflow fills, and works out how many ' +
-    'times each album was played through: its plays divided by its number of tracks. Keeps the albums at two or more ' +
-    '(ARTIST_GENRES_MIN_LISTENS), and drops any where a single track has 70% or more of the plays, since that is a song ' +
-    'on repeat. Makes no outside calls. A manual run can be limited to the first few artists.',
+    'Reads the whole Spotify play log, which the spotify-plays workflow fills, and works out how many times each album ' +
+    'was played start to finish: the play count that 80% of its tracks have reached, so a skipped track or two is ' +
+    'allowed and a song on repeat is not an album. It counts against the album\'s real track list, which the poll fetches. ' +
+    'Compilations are left out, and so are singles of fewer than four tracks (Spotify files EPs as singles). Playlist ' +
+    'plays count like any other. Editions of one record (deluxe, remastered) count as one album, ' +
+    'measured against the smallest. Keeps the albums at five full listens or more (ARTIST_GENRES_MIN_FULL_LISTENS) and ' +
+    'logs the ten closest of the rest. Makes no outside calls. A manual run can be limited to the first few artists.',
   timeoutMs: 60_000,
   maxRetries: 1,
   // The inputs are artists seen on Spotify. They are read from the play log, which is a local

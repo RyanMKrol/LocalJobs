@@ -8,11 +8,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { ROOT, isTestEnv } from '../config.js';
 import { callService } from '../core/services.js';
-import type { SpotifyPlay } from '../db/store.js';
+import type { SpotifyAlbum, SpotifyPlay } from '../db/store.js';
 import { readJsonFile, writeJsonFile } from '../engine/fsjson.js';
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const RECENT_URL = 'https://api.spotify.com/v1/me/player/recently-played?limit=50';
+const ALBUMS_URL = 'https://api.spotify.com/v1/albums';
+/** The most albums Spotify returns in one request. */
+const ALBUMS_PER_REQUEST = 20;
 export const SPOTIFY_SCOPE = 'user-read-recently-played';
 /** Spotify matches this exactly against the app's settings. "localhost" is not accepted. */
 export const SPOTIFY_REDIRECT_URI = 'http://127.0.0.1:4799/callback';
@@ -100,13 +103,12 @@ interface RawPlay {
 }
 const artists = (a: RawArtist[] | undefined) => (a ?? []).map(({ id, name }) => ({ id, name }));
 
-/** The owner's last 50 plays, newest first. Spotify leaves podcasts out. */
-export async function fetchRecentPlays(o: ClientOptions = {}): Promise<SpotifyPlay[]> {
+/** One read from the Web API, waiting out a short Retry-After. `what` names it in errors. */
+async function getJson(url: string, token: string, what: string, o: ClientOptions): Promise<unknown> {
   const fetchFn = o.fetchFn ?? fetch;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const token = await accessToken(o);
   for (let attempt = 1; ; attempt++) {
-    const res = await callService('spotify', () => fetchFn(RECENT_URL, {
+    const res = await callService('spotify', () => fetchFn(url, {
       headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }));
     if (res.status === 429) {
@@ -118,20 +120,60 @@ export async function fetchRecentPlays(o: ClientOptions = {}): Promise<SpotifyPl
       await sleep(wait * 1000);
       continue;
     }
-    if (!res.ok) throw new Error(`Spotify recently played: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-    const body = (await res.json()) as { items?: RawPlay[] };
-    if (!Array.isArray(body.items)) throw new Error('Spotify recently played: the reply has no items list');
-    // Local files have no ids, so they cannot be counted towards an album.
-    return body.items.filter((i) => i.track?.id && i.track.album?.id).map((i) => ({
-      playedAt: new Date(i.played_at).toISOString(),
-      trackId: i.track.id,
-      trackName: i.track.name,
-      artists: artists(i.track.artists),
-      albumId: i.track.album.id,
-      albumName: i.track.album.name,
-      albumArtists: artists(i.track.album.artists),
-      albumTotalTracks: i.track.album.total_tracks ?? 0,
-      durationMs: i.track.duration_ms ?? 0,
-    }));
+    if (!res.ok) throw new Error(`Spotify ${what}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return res.json();
   }
+}
+
+/** The owner's last 50 plays, newest first. Spotify leaves podcasts out. */
+export async function fetchRecentPlays(o: ClientOptions = {}): Promise<SpotifyPlay[]> {
+  const body = (await getJson(RECENT_URL, await accessToken(o), 'recently played', o)) as { items?: RawPlay[] };
+  if (!Array.isArray(body.items)) throw new Error('Spotify recently played: the reply has no items list');
+  // Local files have no ids, so they cannot be counted towards an album.
+  return body.items.filter((i) => i.track?.id && i.track.album?.id).map((i) => ({
+    playedAt: new Date(i.played_at).toISOString(),
+    trackId: i.track.id,
+    trackName: i.track.name,
+    artists: artists(i.track.artists),
+    albumId: i.track.album.id,
+    albumName: i.track.album.name,
+    albumArtists: artists(i.track.album.artists),
+    albumTotalTracks: i.track.album.total_tracks ?? 0,
+    durationMs: i.track.duration_ms ?? 0,
+  }));
+}
+
+interface RawAlbum {
+  id: string; name: string; album_type: string; total_tracks: number; artists: RawArtist[];
+  tracks: { items: { id: string | null; name: string }[]; next: string | null };
+}
+
+/**
+ * Albums with their whole track lists, 20 to a request, and further pages for an album of more
+ * than 50 tracks. An id Spotify no longer knows comes back with no type and no tracks.
+ */
+export async function fetchAlbums(ids: string[], o: ClientOptions = {}): Promise<SpotifyAlbum[]> {
+  if (ids.length === 0) return [];
+  const token = await accessToken(o);
+  const out: SpotifyAlbum[] = [];
+  for (let i = 0; i < ids.length; i += ALBUMS_PER_REQUEST) {
+    const batch = ids.slice(i, i + ALBUMS_PER_REQUEST);
+    const body = (await getJson(`${ALBUMS_URL}?ids=${batch.join(',')}`, token, 'albums', o)) as { albums?: (RawAlbum | null)[] };
+    if (!Array.isArray(body.albums)) throw new Error('Spotify albums: the reply has no albums list');
+    for (const [k, id] of batch.entries()) {
+      const a = body.albums[k];
+      if (!a) { out.push({ id, name: '', albumType: null, totalTracks: 0, artists: [], tracks: [] }); continue; }
+      const tracks = [...a.tracks.items];
+      for (let next = a.tracks.next; next;) {
+        const page = (await getJson(next, token, 'album tracks', o)) as RawAlbum['tracks'];
+        tracks.push(...page.items);
+        next = page.next;
+      }
+      out.push({
+        id: a.id, name: a.name, albumType: a.album_type ?? null, totalTracks: a.total_tracks ?? tracks.length,
+        artists: artists(a.artists), tracks: tracks.map((t) => ({ id: t.id ?? '', name: t.name })),
+      });
+    }
+  }
+  return out;
 }

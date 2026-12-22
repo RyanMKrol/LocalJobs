@@ -21,7 +21,7 @@ site.
 | `store/usage.ts` | The per-job spend meter (`job_usage`) |
 | `store/workflows.ts` | Workflow definitions, workflow runs, the progress roll-up, framework logs |
 | `store/services.ts` | Service definitions, the rate and quota meter, consumers, the response cache |
-| `store/spotify.ts` | The Spotify play log (`spotify_plays`) |
+| `store/spotify.ts` | The Spotify play log (`spotify_plays`) and the albums in it (`spotify_albums`) |
 | `store/admin.ts` | The stale-override audit, output reset, definition deletes, every retention query, deleting a display-only ledger |
 | `store/notifications.ts` | What stages announced and which pushes are still to be sent, the problem each workflow was last pushed about |
 | `store/artifacts.ts` | `run_inputs` and `run_artifacts`: what each stage was handed and committed, per run |
@@ -81,7 +81,8 @@ look at or change the live `data/jobs.db` must be run from the main checkout.
 `notifications` (messages saved before they are sent), `workflow_problems` (one row per workflow
 with an unfixed problem), `services`, `service_usage`, `service_consumers`, `service_cache`,
 `spotify_plays` (the one table that holds a workflow's own data: it cannot be rebuilt, so no reset
-or retention sweep may touch it).
+or retention sweep may touch it), `spotify_albums` (each album's type and track list, looked up once
+by the poll; it can be fetched again).
 
 ## Who writes what
 
@@ -326,7 +327,7 @@ and undo scripts are documented in their own workflows' `CLAUDE.md`.
 | `scripts/backfill-service-usage.ts` | Tops up `service_usage` from historical `job_usage` when a job moves onto a service |
 | `scripts/backfill-fix-stale-output-paths.ts` | The one-time repair of absolute output paths frozen by the 2026-07 folder rename |
 | `scripts/cleanup-legacy-display-rows.ts` | Deletes the whole ledger of each listed job whose rows existed only to be displayed and whose stage now declares its output. Dry-run by default, `--apply` to delete. Add a job to its list when you remove such a ledger |
-| `scripts/cleanup-listens-spotify.ts` | Removes the rows of the retired `listens-*` workflows and the `spotify` service |
+| `scripts/cleanup-listens-spotify.ts` | Removed the rows of the retired `listens-*` workflows and an old `spotify` service. It now refuses to run, because `spotify` is a live service again |
 | `scripts/cleanup-stocks.ts` | Removes the rows of the retired `stocks-sync` and `stock-digest` workflows, their jobs and their four services. Dry-run by default, `--apply` to delete |
 | `scripts/restore-workflow-archive.ts` | Puts back the files and ledger rows that "Clear output data" archived, adding only what is missing now. Dry-run by default, `--apply` to restore |
 

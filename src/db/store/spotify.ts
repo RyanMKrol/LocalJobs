@@ -27,7 +27,7 @@ export function insertSpotifyPlays(plays: SpotifyPlay[]): number {
     JSON.stringify(p.albumArtists), p.albumTotalTracks, p.durationMs).changes, 0)).immediate();
 }
 
-/** Every play at or after an ISO time, oldest first. */
+/** Every play at or after an ISO time, oldest first. An empty string gives the whole log. */
 export function listSpotifyPlaysSince(iso: string): SpotifyPlay[] {
   const rows = db.prepare('SELECT * FROM spotify_plays WHERE played_at >= ? ORDER BY played_at').all(iso) as Record<string, string | number>[];
   return rows.map((r) => ({
@@ -46,4 +46,42 @@ export function listSpotifyPlaysSince(iso: string): SpotifyPlay[] {
 export function spotifyPlayLog(): { plays: number; first: string | null; last: string | null } {
   return db.prepare('SELECT COUNT(*) AS plays, MIN(played_at) AS first, MAX(played_at) AS last FROM spotify_plays')
     .get() as { plays: number; first: string | null; last: string | null };
+}
+
+/** An album as Spotify describes it, with every track, played or not. */
+export interface SpotifyAlbum {
+  id: string;
+  name: string;
+  /** album, single (Spotify files EPs as singles) or compilation. Null: Spotify no longer has it. */
+  albumType: string | null;
+  totalTracks: number;
+  artists: SpotifyArtistRef[];
+  tracks: { id: string; name: string }[];
+}
+
+export function saveSpotifyAlbums(albums: SpotifyAlbum[], now = new Date()): void {
+  const stmt = db.prepare(`
+    INSERT OR REPLACE INTO spotify_albums (album_id, name, album_type, total_tracks, artists_json, tracks_json, fetched_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  db.transaction(() => {
+    for (const a of albums) {
+      stmt.run(a.id, a.name, a.albumType, a.totalTracks, JSON.stringify(a.artists), JSON.stringify(a.tracks), now.toISOString());
+    }
+  }).immediate();
+}
+
+/** Albums in the play log that have not been looked up yet, most recently played first. */
+export function spotifyAlbumsToFetch(limit: number): string[] {
+  return (db.prepare(`
+    SELECT album_id FROM spotify_plays WHERE album_id NOT IN (SELECT album_id FROM spotify_albums)
+    GROUP BY album_id ORDER BY MAX(played_at) DESC LIMIT ?`).all(limit) as { album_id: string }[]).map((r) => r.album_id);
+}
+
+export function listSpotifyAlbums(): Map<string, SpotifyAlbum> {
+  const rows = db.prepare('SELECT * FROM spotify_albums').all() as Record<string, string | number | null>[];
+  return new Map(rows.map((r) => [String(r.album_id), {
+    id: String(r.album_id), name: String(r.name), albumType: r.album_type === null ? null : String(r.album_type),
+    totalTracks: Number(r.total_tracks), artists: JSON.parse(String(r.artists_json)) as SpotifyArtistRef[],
+    tracks: JSON.parse(String(r.tracks_json)) as { id: string; name: string }[],
+  }]));
 }

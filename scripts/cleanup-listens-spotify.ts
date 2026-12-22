@@ -16,11 +16,19 @@
 //
 // Run (against the live data/jobs.db): `npx tsx scripts/cleanup-listens-spotify.ts`
 // Point at a scratch DB with LOCALJOBS_DB=/tmp/foo.db to dry-test.
+import { existsSync } from 'node:fs';
 import {
   deleteJobCompletely,
   deleteServiceCompletely,
   deleteWorkflowCompletely,
 } from '../src/db/store.js';
+
+// Since December 2026 `spotify` is the live service of spotify-plays. Deleting it would drop its
+// call counts and limits, so this refuses while that service exists.
+if (existsSync(new URL('../src/services/spotify.service.ts', import.meta.url))) {
+  console.error('Refusing: `spotify` is a live service again (src/services/spotify.service.ts). Nothing was deleted.');
+  process.exit(1);
+}
 
 console.log('── cleanup-listens-spotify ──\n');
 

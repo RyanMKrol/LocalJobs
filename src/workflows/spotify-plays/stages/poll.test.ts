@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { JobContext } from '../../../core/types.js';
-import { listSpotifyPlaysSince, spotifyPlayLog, type SpotifyPlay } from '../../../db/store.js';
+import { listSpotifyAlbums, listSpotifyPlaysSince, spotifyPlayLog, type SpotifyPlay } from '../../../db/store.js';
 import { SpotifyLoginError } from '../../../services/spotify-client.js';
 import { spotifyPlaysConfig } from '../config.js';
 import { readPollStatus, runPoll } from './poll.js';
@@ -19,8 +19,15 @@ const play = (playedAt: string, trackId = 't1'): SpotifyPlay => ({
 const pushes: string[] = [];
 let pushOk = true;
 const pushFn = async (title: string) => { pushes.push(title); return { ok: pushOk }; };
+const looked: string[][] = [];
+let albumsFail = false;
+const fetchAlbumList = async (ids: string[]) => {
+  looked.push(ids);
+  if (albumsFail) throw new Error('albums down');
+  return ids.map((id) => ({ id, name: id, albumType: 'album', totalTracks: 2, artists: [], tracks: [{ id: 't1', name: 't1' }, { id: 't2', name: 't2' }] }));
+};
 const poll = (now: string, plays: SpotifyPlay[] | Error, a: typeof auth | null = auth) => runPoll(ctx, {
-  now: at(now), auth: a, pushFn, fetchPlays: async () => { if (plays instanceof Error) throw plays; return plays; },
+  now: at(now), auth: a, pushFn, fetchAlbumList, fetchPlays: async () => { if (plays instanceof Error) throw plays; return plays; },
 });
 
 test('before the login it does nothing and does not fail', async () => {
@@ -88,4 +95,17 @@ test('one warning when the login has two weeks left', async () => {
   await poll('2027-05-20T00:00:00Z', []);
   await poll('2027-05-20T01:00:00Z', []);
   assert.deepEqual(pushes, ['Spotify login runs out soon']);
+});
+
+test('each album is looked up once; a failed lookup costs no plays and is tried again', async () => {
+  looked.length = 0; albumsFail = true;
+  const fresh = { ...play('2027-05-21T00:00:00.000Z'), albumId: 'new-album' };
+  const r = await poll('2027-05-21T01:00:00Z', [fresh]);
+  assert.equal(r.added, 1);
+  assert.deepEqual(looked, [['new-album']], 'the album of the first test was looked up then');
+  albumsFail = false;
+  await poll('2027-05-21T02:00:00Z', [fresh]);
+  await poll('2027-05-21T03:00:00Z', [fresh]);
+  assert.deepEqual(looked, [['new-album'], ['new-album']]);
+  assert.equal(listSpotifyAlbums().get('new-album')?.tracks.length, 2);
 });

@@ -26,6 +26,14 @@ Things to keep:
   tracks between two good polls, so it mostly follows an outage. Reading no new plays is not a gap.
 - Spotify does not report podcasts here. Local files have no album id and are skipped.
 
+## Albums
+
+After storing the plays, the poll looks up each album in the log it has not seen before (up to 100 a
+run, 20 to a request) and saves its type and whole track list in `spotify_albums`. `artist-genres`
+needs both to tell a full listen. An album Spotify no longer has is saved with no type and no
+tracks, so it is not asked for again. A failed lookup only logs a warning: the plays are already
+stored, and the next hour tries again.
+
 ## The login
 
 `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` are in `.env`. `npm run spotify:auth` (from the main

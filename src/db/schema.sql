@@ -333,6 +333,18 @@ CREATE TABLE IF NOT EXISTS spotify_plays (
   PRIMARY KEY (played_at, track_id)
 );
 
+-- What Spotify says about each album in the play log: its type and its real track list, so
+-- artist-genres can tell whether a whole album was played. Fetched once per album by the poll.
+CREATE TABLE IF NOT EXISTS spotify_albums (
+  album_id     TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  album_type   TEXT,                           -- album, single (also EPs) or compilation; NULL when Spotify no longer has it
+  total_tracks INTEGER NOT NULL,
+  artists_json TEXT NOT NULL,                  -- [{ id, name }]
+  tracks_json  TEXT NOT NULL,                  -- [{ id, name }] in album order
+  fetched_at   TEXT NOT NULL
+);
+
 -- ─────────────────── Notifications ───────────────────
 -- What a workflow run wants to tell the owner, saved before it is sent, so a push
 -- that cannot go out is sent later instead of lost. `news` rows are written by a

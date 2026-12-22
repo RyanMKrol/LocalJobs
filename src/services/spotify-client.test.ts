@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
 import {
-  SpotifyLoginError, SpotifyRateLimitError, completeSpotifyLogin, fetchRecentPlays, loadSpotifyAuth, saveSpotifyAuth, spotifyCredentials,
+  SpotifyLoginError, SpotifyRateLimitError, completeSpotifyLogin, fetchAlbums, fetchRecentPlays, loadSpotifyAuth, saveSpotifyAuth, spotifyCredentials,
 } from './spotify-client.js';
 
 const authFile = join(tmpdir(), `lj-spotify-client-${process.pid}.json`);
@@ -85,4 +85,24 @@ test('the browser login swaps the code for a saved login', async () => {
 
 test('credentials need both values', () => {
   assert.equal(spotifyCredentials({ SPOTIFY_CLIENT_ID: 'x', SPOTIFY_CLIENT_SECRET: ' ' }), null);
+});
+
+test('albums: 20 to a request, further track pages followed, and an unknown id kept with no type', async () => {
+  login();
+  const ids = Array.from({ length: 21 }, (_, i) => `al${i}`);
+  const raw = (id: string, next: string | null = null) => ({
+    id, name: id, album_type: 'album', total_tracks: 2, artists: [{ id: 'a', name: 'A', href: 'x' }],
+    tracks: { items: [{ id: `${id}-1`, name: 'One' }], next },
+  });
+  const { fetchFn, calls } = fake(token(), [
+    () => Response.json({ albums: [raw('al0', 'https://api.spotify.com/v1/albums/al0/tracks?offset=50'), ...ids.slice(1, 19).map((id) => raw(id)), null] }),
+    () => Response.json({ items: [{ id: 'al0-2', name: 'Two' }], next: null }),
+    () => Response.json({ albums: [raw('al20')] }),
+  ]);
+  const albums = await fetchAlbums(ids, { fetchFn, authFile });
+  assert.deepEqual(calls.filter((c) => !c.url.includes('/api/token')).map((c) => c.url.replace('https://api.spotify.com/v1/', '')),
+    [`albums?ids=${ids.slice(0, 20).join(',')}`, 'albums/al0/tracks?offset=50', 'albums?ids=al20']);
+  assert.deepEqual(albums[0].tracks, [{ id: 'al0-1', name: 'One' }, { id: 'al0-2', name: 'Two' }]);
+  assert.deepEqual([albums[19].id, albums[19].albumType, albums[19].tracks], ['al19', null, []]);
+  assert.equal(albums.length, 21);
 });
