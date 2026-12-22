@@ -23,6 +23,8 @@ export interface ListenRules {
   maxInterruptingPlays: number;
   /** Whether playing the same track again straight away leaves the run going (it counts once). */
   allowImmediateRepeat: boolean;
+  /** A track played for less than this share of its length was skipped: it does not count, and does not end the run. */
+  minPlayedFraction: number;
 }
 
 interface Run { key: string; lastPos: number; lastAt: number; covered: Set<number>; outside: number }
@@ -71,9 +73,14 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
     best.set(run.key, Math.max(best.get(run.key) ?? 0, run.covered.size));
     if (size > 0 && run.covered.size >= rules.minCoverage * size) full.set(run.key, (full.get(run.key) ?? 0) + 1);
   };
+  let previousAt: number | null = null;
   for (const p of plays) {
     const key = keyOf(p);
     const at = Date.parse(p.playedAt);
+    // Spotify logs a play when it ends, so after a play straight before it, the time since is how long it played.
+    // After a pause that time is longer than the track, so it counts as played, as does the first play in the log.
+    const skipped = previousAt !== null && at - previousAt < rules.minPlayedFraction * p.durationMs;
+    previousAt = at;
     for (const run of [...open.values()]) {
       if (run.key !== key && ++run.outside > rules.maxInterruptingPlays) close(run);
     }
@@ -83,7 +90,7 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
     if (run && at - run.lastAt > rules.maxGapMs) { close(run); run = undefined; }
     const pos = map.get(nameOf(p));
     if (run) run.outside = 0;
-    if (pos === undefined) { if (run) run.lastAt = at; continue; } // a bonus track
+    if (pos === undefined || skipped) { if (run) run.lastAt = at; continue; } // a bonus track, or a skipped one
     if (run && (pos > run.lastPos || (pos === run.lastPos && rules.allowImmediateRepeat))) {
       run.covered.add(pos);
       run.lastPos = pos;
@@ -116,7 +123,7 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
 /** Why an album does not count, or null when it does. */
 export function whyNot(a: AlbumListen, r: AlbumRules): string | null {
   if (a.albumType === 'compilation') return 'a compilation';
-  if (a.albumType === 'single' && a.totalTracks < r.minSingleTracks) return `a single of ${a.totalTracks} track(s)`;
+  if (a.trackListKnown && a.totalTracks < r.minSingleTracks) return `a release of ${a.totalTracks} track(s)`;
   if (!a.trackListKnown) return 'its track list has not been looked up yet';
   if (a.fullListens < r.minFullListens) return `${a.fullListens} full listen(s), needs ${r.minFullListens}`;
   return null;

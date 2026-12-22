@@ -24,6 +24,8 @@ export const artistGenresConfig = {
   maxInterruptingPlays: 1,
   /** Playing the same track again straight away does not end a run; it counts once. Going back further does. */
   allowImmediateRepeat: true,
+  /** A track played for less than half its length was skipped: it does not count towards a run, and does not end it. */
+  minPlayedFraction: 0.5,
   /** Spotify files EPs as singles: one with this many tracks counts as an album. Compilations never do. */
   minSingleTracks: 4,
 
@@ -54,4 +56,5 @@ export const listenRules = () => ({
   maxGapMs: artistGenresConfig.maxGapHours * 3_600_000,
   maxInterruptingPlays: artistGenresConfig.maxInterruptingPlays,
   allowImmediateRepeat: artistGenresConfig.allowImmediateRepeat,
+  minPlayedFraction: artistGenresConfig.minPlayedFraction,
 });

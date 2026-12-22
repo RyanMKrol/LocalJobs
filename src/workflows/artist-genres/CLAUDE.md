@@ -34,7 +34,10 @@ gets a card once any one of their albums has been played start to finish five ti
   - the pause between two plays is longer than four hours (`maxGapHours`)
 
   Playing the same track again straight away does not end it and counts once
-  (`allowImmediateRepeat`). A run that covered 60% of the album's tracks (`minCoverage`) is a full
+  (`allowImmediateRepeat`). A track played for less than half its length (`minPlayedFraction`) was
+  skipped: it does not count and does not end the run. Spotify logs a play when it ends, so after a
+  play straight before it, the time since that play is how long it played. The first play after a
+  pause cannot be measured and counts as played. The owner chose this on 22 December 2026. A run that covered 60% of the album's tracks (`minCoverage`) is a full
   listen. A playlist that plays an album's tracks in order counts the same, since only the track
   is known for certain.
 - **The track list is the real one.** `spotify-plays` looks up each album in the log once and keeps
@@ -44,13 +47,15 @@ gets a card once any one of their albums has been played start to finish five ti
   Deluxe, Expanded, Remastered or Anniversary are taken off (`baseTitle`) are merged. The album is
   measured against the smallest edition's tracks, matched by name. A bonus track in the middle of a
   run neither ends it nor counts towards it.
-- **What is an album.** Spotify's type `album`, or a `single` with four or more tracks (Spotify files
-  EPs as singles). Compilations never count. A play from a playlist counts like any other: only the
+- **What is an album.** Any release with four or more tracks (`minSingleTracks`): Spotify's type
+  `album`, or a `single` (Spotify files EPs as singles). Nothing under four tracks counts, whatever
+  its type, so a single song in a playlist never makes an album. Compilations never count, which
+  covers the greatest-hits releases Spotify files that way. A play from a playlist counts like any other: only the
   track matters.
 - **All history counts.** The log began on 21 December 2026, and the owner chose not to import
   older listening.
-- **What this cannot see.** Spotify does not say how long a track was played, so a track skipped
-  after a few seconds still moves a run forward. The owner will decide later whether that matters.
+- **What skip detection cannot see.** A track paused partway and then skipped looks fully played,
+  and skipping ahead inside a track makes it look cut short. The owner is not worried about these.
 
 The albums output holds only the albums that count, so a week with none writes the same empty list
 as before. Every stage then does nothing, and the engine settles the run as `skipped` with the

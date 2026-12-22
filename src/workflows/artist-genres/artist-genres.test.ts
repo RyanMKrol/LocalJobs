@@ -31,7 +31,7 @@ function album(name: string, totalTracks: number, tracks: number[], artists = [n
 /** Every track from 1 to n, `times` times over. */
 const through = (n: number, times: number) => Array.from({ length: times }, () => Array.from({ length: n }, (_, i) => i + 1)).flat();
 const RULES = { minFullListens: 5, minSingleTracks: 4 };
-const R = { minCoverage: 0.6, maxGapMs: 4 * 3_600_000, maxInterruptingPlays: 1, allowImmediateRepeat: true };
+const R = { minCoverage: 0.6, maxGapMs: 4 * 3_600_000, maxInterruptingPlays: 1, allowImmediateRepeat: true, minPlayedFraction: 0.5 };
 const names = (n: number) => Array.from({ length: n }, (_, i) => `Track ${i + 1}`);
 /** What the poll would have saved for album `id`: its type and tracks, in order. */
 const details = (id: string, albumType: string, trackNames: string[], disc?: (i: number) => number): [string, SpotifyAlbum] =>
@@ -80,6 +80,18 @@ test('one queued song from elsewhere is allowed, as often as it happens; two in 
   assert.equal(full([...album('A', 10, [1, 2, 3]), ...z(), ...z(), ...album('A', 10, [4, 5, 6])], d, { ...R, maxInterruptingPlays: 2 }), 1);
 });
 
+test('a track played for under half its length does not count, and does not end the run', () => {
+  // Plays are a minute apart, so a two-minute track logged a minute after the one before was half played... or less.
+  const lengths = (plays: SpotifyPlay[], long: number[]) => plays.map((p, i) => ({ ...p, durationMs: long.includes(i) ? 180_000 : 60_000 }));
+  const six = album('A', 10, [1, 2, 3, 4, 5, 6]);
+  const a = listen(lengths(six, [2]), A10);
+  assert.deepEqual([a.fullListens, a.bestRun], [0, 5], 'track 3 was skipped, so five of ten');
+  const seven = listen(lengths(album('A', 10, [1, 2, 3, 4, 5, 6, 7]), [2]), A10);
+  assert.deepEqual([seven.fullListens, seven.bestRun], [1, 6], 'the run went on past the skip');
+  const first = listen(lengths(album('A', 10, [1, 2, 3, 4, 5, 6], ['A'], { day: '2026-12-12' }), [0]), A10);
+  assert.equal(first.bestRun, 6, 'the first play after a pause cannot be measured, so it counts');
+});
+
 test('a two-disc album is ordered by disc, then track', () => {
   // Disc 2's tracks are listed first, as if Spotify had sent them out of order.
   const d: [string, SpotifyAlbum] = [`al-M`, { id: 'al-M', name: 'M', albumType: 'album', totalTracks: 6, artists: [], tracks: [
@@ -110,7 +122,8 @@ test('five full listens count, four do not; compilations, short singles and unkn
   assert.equal(verdict(album('A', 10, through(10, 5)), A10), null);
   assert.match(verdict(album('A', 10, through(10, 4)), A10)!, /4 full listen\(s\), needs 5/);
   assert.match(verdict(album('C', 10, through(10, 5)), [details('C', 'compilation', names(10))])!, /compilation/);
-  assert.match(verdict(album('S', 3, through(3, 5)), [details('S', 'single', names(3))])!, /single of 3/);
+  assert.match(verdict(album('S', 3, through(3, 5)), [details('S', 'single', names(3))])!, /release of 3/);
+  assert.match(verdict(album('T', 3, through(3, 5)), [details('T', 'album', names(3))])!, /release of 3/, 'nor an album of three');
   assert.equal(verdict(album('E', 5, through(5, 5)), [details('E', 'single', names(5))]), null, 'an EP of five counts');
   assert.match(verdict(album('U', 10, through(10, 5)), [])!, /not been looked up/);
 });
@@ -164,9 +177,9 @@ class FakeAnki implements AnkiClient {
 
 test('end to end: one card per new artist, none for one in the deck, and nothing twice', async () => {
   insertSpotifyPlays([
-    ...album('Alpha', 2, through(2, 5)), ...album('Beta', 2, through(2, 5), ['Beta'], { day: '2026-01-01' }), ...album('Four', 4, through(4, 4)),
+    ...album('Alpha', 4, through(4, 5)), ...album('Beta', 4, through(4, 5), ['Beta'], { day: '2026-01-01' }), ...album('Four', 4, through(4, 4)),
   ]);
-  saveSpotifyAlbums(['Alpha', 'Beta', 'Four'].map((n) => details(n, 'album', names(n === 'Four' ? 4 : 2))[1]));
+  saveSpotifyAlbums(['Alpha', 'Beta', 'Four'].map((n) => details(n, 'album', names(4))[1]));
   const anki = new FakeAnki(['beta']);
   const albums = findAlbums(() => {});
   assert.deepEqual(albums.map((a) => a.name).sort(), ['Alpha LP', 'Beta LP'], 'old plays count; four full listens do not');

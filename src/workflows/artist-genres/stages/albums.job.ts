@@ -9,7 +9,7 @@ export default defineStage({
     'Reads the whole Spotify play log, which the spotify-plays workflow fills, and works out how many times each album ' +
     'was played start to finish: runs through it in order (skipping is fine, and so is one queued song from elsewhere; ' +
     'going back, two other tracks in a row or a pause of over four hours ends a run) that cover 60% of its tracks, against the real track list the poll fetches. ' +
-    'Compilations are left out, and so are singles of fewer than four tracks (Spotify files EPs as singles). Playlist ' +
+    'A track played for under half its length does not count. Compilations are left out, and so is any release under four tracks. Playlist ' +
     'plays count like any other. Editions of one record (deluxe, remastered) count as one album, ' +
     'measured against the smallest. Keeps the albums at five full listens or more (ARTIST_GENRES_MIN_FULL_LISTENS) and ' +
     'logs the ten closest of the rest. Makes no outside calls. A manual run can be limited to the first few artists.',
