@@ -161,8 +161,8 @@ The repo ships 26 worked-example workflows under `src/workflows/`. Each one's fu
 |---|---|---|
 | places | `places/` | Google Saved Places: CSVs, resolve CIDs, Google Places API, Gemini summaries, markdown profiles |
 | perfumes | `perfumes/` | Fragrantica profiles: find URL, headless-Chrome fetch, parse, Claude CLI write-up |
-| missing-tv-seasons | `missing-tv-seasons/` | Weekly digest of complete seasons missing from Plex, checked against TMDB |
-| missing-movies | `missing-movies/` | Weekly digest of released films missing from collections you partly own |
+| missing-tv-seasons | `missing-tv-seasons/` | Weekly digest of complete seasons missing from Plex that TMDB says are out at home |
+| missing-movies | `missing-movies/` | Weekly digest of films out at home that are missing from collections you partly own |
 | movie-recommendations | `movies/` | Monthly film recommender: snapshot, 8 Claude branches, merge, verify, digest |
 | tv-recommendations | `tv-recs/` | The same for TV shows |
 | workouts-sync | `workouts-sync/` | Monthly Hevy workout sync and a Claude-narrated 6-month progress report |
@@ -323,7 +323,7 @@ One line per path. The area docs describe each in detail.
 | `src/engine/items.ts`, `checkpoint.ts`, `fsjson.ts`, `hash.ts` | `eachItem` and `snapshotLedger`; save-then-mark; atomic JSON and file helpers; file and directory fingerprints |
 | `src/engine/resume.ts`, `reporting.ts`, `retention.ts`, `faults.ts` | Resume planning; a run's Inputs & Outputs for the dashboard; the daily trims of old run detail, log lines, service call counts and saved responses; fault injection |
 | `src/engine/scenarios/`, `src/engine/testing/` | Fixture workflows run end to end, and the test harness |
-| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `run-notifications.ts`, `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `log-timestamps.ts`, `recommender/`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
+| `src/core/` | What workflows share: `plex-client.ts`, `plex-posters.ts`, `browser.ts`, `services.ts` (`callService`), `run-notifications.ts`, `notifier.ts`, `scheduler.ts`, `quiet-hours.ts`, `log-timestamps.ts`, `recommender/`, `home-release.ts`, `dates.ts`, `types.ts`. See `src/core/CLAUDE.md` |
 | `src/db/schema.sql`, `src/db/index.ts` | The fresh-database schema; the connection and migrations |
 | `src/db/store.ts`, `src/db/store/` | A barrel, and every query split by domain. See `src/db/CLAUDE.md` |
 | `src/api/server.ts` | The HTTP API: a `routes` table matched by `matchRoute`. See `src/api/CLAUDE.md` |

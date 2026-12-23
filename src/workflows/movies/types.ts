@@ -2,6 +2,8 @@
 // TMDB response shapes), plus the franchise-gap shapes the separate
 // `missing-movies` workflow imports from here.
 
+import type { TmdbReleaseDates, TmdbWatchProviders } from '../../core/home-release.js';
+
 /** One movie as snapshotted from Plex (stage 1 output), with taste metadata. */
 export interface PlexMovie {
   title: string;
@@ -65,7 +67,7 @@ export interface FranchiseGapsFile {
   generatedAt: string;
   /** Distinct collections inspected. */
   collectionsChecked: number;
-  /** Every factual gap — NO quality filter, NO skip heuristics. */
+  /** Every missing film that is out at home (streaming, digital, disc or TV). NO quality filter. */
   gaps: FranchiseGap[];
   /**
    * Per-collection name → one owned example film (title + year). Present for
@@ -73,6 +75,8 @@ export interface FranchiseGapsFile {
    * recognisable anchor alongside the missing list.
    */
   collectionExamples?: Record<string, { title: string; year: number | null }>;
+  /** Missing films left out of `gaps` because they are not out at home in any country yet. */
+  notOutAtHome?: FranchiseGap[];
 }
 
 // ── Recommendation layer (T146) — the branch/merge/notify artifact shapes are
@@ -122,6 +126,12 @@ export interface PlexMovieMeta {
 /** TMDB `/movie/{id}` — only `belongs_to_collection`. */
 export interface TmdbMovieDetail {
   belongs_to_collection?: { id: number; name: string } | null;
+}
+
+/** TMDB `/movie/{id}` with `append_to_response=release_dates,watch/providers`. */
+export interface TmdbMovieAvailability {
+  release_dates?: TmdbReleaseDates;
+  'watch/providers'?: TmdbWatchProviders;
 }
 
 /** One film in a TMDB collection's `parts[]`. */

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { QuotaExceededError, callService } from '../../../core/services.js';
 import type { JobContext } from '../../../engine/index.js';
+import { isSeasonOutAtHome, type TmdbWatchProviders } from '../../../core/home-release.js';
 import { tmdbGet } from '../../../core/plex-client.js';
 import { plexConfig } from '../config.js';
 import { ensureDirs, writeJsonFile } from '../lib.js';
@@ -13,6 +14,7 @@ import type {
   ErroredShow,
   MissingSeasonsFile,
   PlexShow,
+  SeasonNotOutAtHome,
   ShowMissingSeasons,
   SnapshotFile,
   TmdbEpisode,
@@ -26,7 +28,8 @@ import type {
  * snapshotted show WITH a tmdbId: read `/tv/{id}` for status + seasons, find the
  * highest AIRED regular season, and for each candidate season (owned+1..aired)
  * read `/tv/{id}/season/{N}` and keep it ONLY if the season is COMPLETE (every
- * episode aired). ENDED/CANCELED shows are NOT skipped (revivals). A show with no
+ * episode aired) and out at home: some service in some country streams, rents or
+ * sells it (`/tv/{id}/season/{N}/watch/providers`). ENDED/CANCELED shows are NOT skipped (revivals). A show with no
  * tmdbId is flagged "unverifiable", never guessed. TMDB calls route through the
  * shared rate-limited `tmdb` service. RE-CHECKS FRESH every run and writes no
  * ledger rows. The result file is always written; if any show was unverifiable
@@ -56,6 +59,7 @@ export async function runSeasonCheck(ctx: JobContext, opts: SeasonCheckOpts = {}
   const actionable: ShowMissingSeasons[] = [];
   const unverifiable: UnverifiableShow[] = [];
   const errors: ErroredShow[] = [];
+  const notOutAtHome: SeasonNotOutAtHome[] = [];
   let checked = 0;
   let tmdbCalls = 0;
   let failed = 0;
@@ -93,8 +97,23 @@ export async function runSeasonCheck(ctx: JobContext, opts: SeasonCheckOpts = {}
       }
 
       const result = evaluateShow(show as PlexShow & { tmdbId: number }, detail, seasonEpisodes, now);
-      checked++;
       if (result) {
+        const outAtHome: number[] = [];
+        for (const n of result.completeMissingSeasons) {
+          const path = `/tv/${show.tmdbId}/season/${n}/watch/providers`;
+          const providers = await callService('tmdb', () => tmdbGet<TmdbWatchProviders>(path), { cacheKey: `tmdb:${path}` });
+          tmdbCalls++;
+          if (isSeasonOutAtHome(providers)) {
+            outAtHome.push(n);
+          } else {
+            notOutAtHome.push({ title: show.title, tmdbId: show.tmdbId, season: n });
+            ctx.log(`  … "${show.title}" S${n} has aired but no service in any country has it, so it is left out`);
+          }
+        }
+        result.completeMissingSeasons = outAtHome;
+      }
+      checked++;
+      if (result && result.completeMissingSeasons.length > 0) {
         actionable.push(result);
         ctx.log(`  ✓ "${show.title}" [${result.tmdbStatus}] — own S${show.highestOwnedSeason}, aired S${aired} → missing complete ${result.completeMissingSeasons.map((s) => `S${s}`).join(', ')}`);
       }
@@ -111,7 +130,7 @@ export async function runSeasonCheck(ctx: JobContext, opts: SeasonCheckOpts = {}
     }
   }
 
-  const out: MissingSeasonsFile = { generatedAt: new Date().toISOString(), shows: actionable, unverifiable, errors };
+  const out: MissingSeasonsFile = { generatedAt: new Date().toISOString(), shows: actionable, unverifiable, errors, notOutAtHome };
   writeJsonFile(missingFile, out);
 
   ctx.progress(100, `${actionable.length} actionable, ${unverifiable.length} unverifiable`);
@@ -122,6 +141,7 @@ export async function runSeasonCheck(ctx: JobContext, opts: SeasonCheckOpts = {}
   for (const s of actionable) {
     ctx.log(`  • ${s.title} — missing ${s.completeMissingSeasons.map((n) => `S${n}`).join(', ')} [${s.tmdbStatus}]`);
   }
+  ctx.log(`Complete but not out at home yet, left out: ${notOutAtHome.length}`);
   ctx.log(`Unverifiable (no tmdb:// GUID): ${unverifiable.length}`);
   ctx.log(`Wrote ${missingFile}`);
   ctx.log('═════════════════════════════════════════════════════');

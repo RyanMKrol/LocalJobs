@@ -30,8 +30,15 @@ export interface ShowMissingSeasons {
   tmdbStatus: string;
   /** Highest REGULAR season already aired on TMDB (air_date ≤ now). */
   highestAiredSeason: number;
-  /** Seasons owned+1..aired that are COMPLETE (every episode aired). */
+  /** Seasons owned+1..aired that are COMPLETE (every episode aired) and out at home. */
   completeMissingSeasons: number[];
+}
+
+/** A complete season left out because no service in any country has it yet. */
+export interface SeasonNotOutAtHome {
+  title: string;
+  tmdbId: number;
+  season: number;
 }
 
 /** A show we could not check because it carries no `tmdb://` GUID. */
@@ -56,6 +63,8 @@ export interface MissingSeasonsFile {
   unverifiable: UnverifiableShow[];
   /** Shows whose check failed this run. Absent in files written before this field existed. */
   errors?: ErroredShow[];
+  /** Complete seasons left out because they are not out at home yet. */
+  notOutAtHome?: SeasonNotOutAtHome[];
 }
 
 // ── Minimal Plex / TMDB response shapes (only the fields we read) ──

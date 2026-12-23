@@ -194,5 +194,32 @@ async function runChildAssertions(): Promise<void> {
     console.log('  ✓ quota-only case (soft-stop) resolves without throwing');
   }
 
+  // ── Case 5: of two complete missing seasons, only the one a service has is listed; a show with
+  // none out at home is not listed at all. ──
+  {
+    writeSnapshot([show({ title: 'Partly', tmdbId: 9401, ratingKey: 'p' }), show({ title: 'Unseen', tmdbId: 9402, ratingKey: 'u' })]);
+    const originalFetch = global.fetch;
+    global.fetch = (async (url: string) => {
+      const path = String(url);
+      let body: unknown = { status: 'Ended', seasons: [2, 3].map((n) => ({ season_number: n, air_date: '2021-01-01' })) };
+      if (path.endsWith('/watch/providers')) {
+        body = path.includes('/tv/9401/season/2/') ? { results: { GB: { flatrate: [{}] } } } : { results: {} };
+      } else if (path.includes('/season/')) {
+        body = { episodes: [{ air_date: '2021-01-01' }] };
+      }
+      return { ok: true, json: async () => body } as Response;
+    }) as typeof fetch;
+    try {
+      await runSeasonCheck(fakeCtx());
+    } finally {
+      global.fetch = originalFetch;
+    }
+    const missing = readMissing();
+    assert.deepEqual(missing.shows.map((s) => [s.title, s.completeMissingSeasons]), [['Partly', [2]]]);
+    assert.deepEqual(missing.notOutAtHome?.map((s) => `${s.title} S${s.season}`), ['Partly S3', 'Unseen S2', 'Unseen S3']);
+
+    console.log('  ✓ a complete season no service has is left out');
+  }
+
   console.log('  ✓ season-check failure-tally tests passed');
 }
