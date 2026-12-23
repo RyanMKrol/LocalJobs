@@ -36,10 +36,10 @@ export const plexTvSnapshot = jsonArtifact<SnapshotFile>({
 /** The shows with a complete season the owner does not have, plus what could not be checked. */
 export const missingSeasons = jsonArtifact<MissingSeasonsFile>({
   key: 'tmdb-missing-seasons',
-  description: 'Shows with at least one complete season the owner is missing, plus the shows that could not be checked.',
+  description: 'Shows with at least one complete season, out at home, that the owner is missing, plus the shows that could not be checked.',
   shape: {
     summary: 'The TMDB completeness check: shows with complete seasons the owner does not own.',
-    format: 'JSON object { generatedAt, shows[], unverifiable[], errors[] }',
+    format: 'JSON object { generatedAt, shows[], unverifiable[], errors[], notOutAtHome[] }',
     expectations: [
       { label: 'Contains the shows array', detail: 'It has a `shows` array (may be empty when nothing is missing).' },
       { label: 'Every listed show has a missing season', detail: 'Every listed show carries a non-empty completeMissingSeasons array.' },
@@ -57,7 +57,8 @@ export const missingSeasons = jsonArtifact<MissingSeasonsFile>({
   summary: (v) =>
     `${v.shows.length} show(s) with a complete missing season` +
     (v.unverifiable?.length ? `, ${v.unverifiable.length} unverifiable` : '') +
-    (v.errors?.length ? `, ${v.errors.length} errored` : ''),
+    (v.errors?.length ? `, ${v.errors.length} errored` : '') +
+    (v.notOutAtHome?.length ? `, ${v.notOutAtHome.length} season(s) left out (not out at home yet)` : ''),
   // Actionable shows first, then what could not be checked (shown as failed).
   items: (v) => [
     ...v.shows.map((s) => ({

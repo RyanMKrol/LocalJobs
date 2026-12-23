@@ -33,13 +33,13 @@ export const plexMovieSnapshot = jsonArtifact<MovieSnapshotFile>({
   })),
 });
 
-/** Every released franchise film the owner does not have. */
+/** Every franchise film the owner does not have that is out at home. */
 export const franchiseGaps = jsonArtifact<FranchiseGapsFile>({
   key: 'franchise-gaps',
-  description: 'Every released film missing from a collection the owner has part of. May be empty when nothing is missing.',
+  description: 'Every film out at home (streaming, digital, disc or TV) that is missing from a collection the owner has part of. May be empty when nothing is missing.',
   shape: {
-    summary: 'The deterministic franchise-gap detection: released franchise films the owner does not own.',
-    format: 'JSON object { generatedAt, collectionsChecked, gaps[] }',
+    summary: 'The deterministic franchise-gap detection: franchise films, out at home, that the owner does not own.',
+    format: 'JSON object { generatedAt, collectionsChecked, gaps[], notOutAtHome[] }',
     expectations: [
       { label: 'Contains the gaps array', detail: 'It has a `gaps` array (may be empty when nothing is missing).' },
       { label: 'Each gap carries a collection name and tmdbId', detail: 'Every gap carries a collectionName and a numeric tmdbId.' },
@@ -54,7 +54,8 @@ export const franchiseGaps = jsonArtifact<FranchiseGapsFile>({
       { label: 'Each gap carries a collection name and tmdbId', ok: !bad, actual: bad ? 'a gap is missing collectionName/tmdbId' : 'all gaps well-formed' },
     ], `${gaps.length} gap(s)`);
   },
-  summary: (v) => `${v.gaps.length} gap(s) across ${v.collectionsChecked} collection(s) checked`,
+  summary: (v) => `${v.gaps.length} gap(s) across ${v.collectionsChecked} collection(s) checked` +
+    (v.notOutAtHome?.length ? `, ${v.notOutAtHome.length} left out (not out at home yet)` : ''),
   items: (v) => v.gaps.map((g) => ({
     id: String(g.tmdbId),
     title: `${g.title}${g.year ? ` (${g.year})` : ''}`,

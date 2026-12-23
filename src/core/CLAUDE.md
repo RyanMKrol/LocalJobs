@@ -15,6 +15,7 @@ workflow.
 | `scheduler.ts` | croner triggers for scheduled workflows |
 | `quiet-hours.ts` | The rule that a long workflow is scheduled inside the quiet hours |
 | `log-timestamps.ts` | Puts the time (UTC) in front of every line the daemon prints. The daemon's first import, and never imported by a child process, whose stdout is JSON lines. An error Node prints itself while loading has no time |
+| `home-release.ts` | Whether TMDB says a film or a TV season is out at home (streaming, digital, disc or TV) in any country. Used by `missing-movies` and `missing-tv-seasons` |
 | `recommender/` | The stages the film and TV recommender workflows share (see `src/workflows/movies/CLAUDE.md` and `tv-recs/CLAUDE.md`) |
 | `dates.ts` | Date helpers |
 | `types.ts` | Re-exports the engine's types and defines `ServiceDefinition` |

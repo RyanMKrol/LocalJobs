@@ -1,6 +1,7 @@
 # CLAUDE.md — src/workflows/missing-tv-seasons/
 
-Audits the owner's Plex TV library for complete seasons that have aired and that they do not own.
+Audits the owner's Plex TV library for complete seasons that have aired, are out at home in at least
+one country, and that they do not own.
 Three stages: snapshot, check, notify. The folder and the workflow are both named
 `missing-tv-seasons`. The manifest file is `plex.workflow.ts`.
 
@@ -26,10 +27,14 @@ plex-tv-snapshot → tmdb-season-check → plex-seasons-notify
 2. **`tmdb-season-check`** reads the snapshot and, for each show with a `tmdbId`, asks TMDB
    (`GET /tv/{id}` for status and seasons, `GET /tv/{id}/season/{N}` per candidate season) for
    the highest aired regular season and which seasons from owned+1 up to it are complete (every
-   episode aired). Ended and cancelled shows are still checked, because revivals happen. TMDB
-   calls go through the shared `tmdb` service with a cache key per path. Writes
+   episode aired). Each of those is kept only if it is out at home: a service in some country
+   streams, rents or sells it (`GET /tv/{id}/season/{N}/watch/providers`, `isSeasonOutAtHome` in
+   `src/core/home-release.ts`). The others go in `notOutAtHome[]` and are checked again next week.
+   The season's own listing is used, not the show's, which usually covers more countries. TMDB has
+   no disc releases for TV, so a season that only exists on DVD is left out.
+   Ended and cancelled shows are still checked, because revivals happen. TMDB calls go through the shared `tmdb` service with a cache key per path. Writes
    `data/out/missing-seasons.json`: `shows[]` (those with a complete missing season),
-   `unverifiable[]` (no GUID) and `errors[]` (TMDB call failed). `timeoutMs` 30 minutes,
+   `unverifiable[]` (no GUID), `errors[]` (TMDB call failed) and `notOutAtHome[]`. `timeoutMs` 30 minutes,
    `maxRetries: 3`.
 3. **`plex-seasons-notify`** announces every newly found `(show, season)`
    pair in one message, one show per line, and marks each one so it is never announced again. It rewrites the markdown report

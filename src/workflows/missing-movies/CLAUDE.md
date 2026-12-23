@@ -4,8 +4,10 @@ The folder is `missing-movies`, and so is the workflow's registered name.
 
 ## What it does
 
-A weekly audit of the owner's Plex movie library for franchise gaps: released films in a TMDB
-collection the owner has some, but not all, of. There is no quality filter. Every gap is listed,
+A weekly audit of the owner's Plex movie library for franchise gaps: films in a TMDB collection the
+owner has some, but not all, of. A film counts only once it is out at home (streaming, digital,
+DVD, Blu-ray or TV) in at least one country. Being in cinemas is not enough (owner's rule, December
+2026). There is no quality filter. Every such gap is listed,
 and the TMDB rating is shown for context only.
 
 It is a separate workflow from `movie-recommendations` so that this factual audit runs weekly on
@@ -67,9 +69,22 @@ Two passes against TMDB (`stages/franchise-gaps.ts`):
 1. For each owned movie with a TMDB id: `GET /movie/{id}`, read `belongs_to_collection`, and
    collect the distinct collection ids. A collection with several owned films is fetched once.
 2. For each distinct collection: `GET /collection/{id}`, read `parts[]`. A gap is any released
-   part whose TMDB id is not owned.
+   part whose TMDB id is not owned and that is out at home. That second test is one more call per
+   missing film, `GET /movie/{id}?append_to_response=release_dates,watch/providers`.
 
-Both calls go through `callService('tmdb', ...)` with a cache key per path. Writes
+A film is out at home (`isFilmOutAtHome` in `src/core/home-release.ts`) when any country has a
+digital, physical or TV release dated today or earlier, or a service that streams or rents it.
+Two things found by checking the owner's real list of 257 films on 24 December 2026:
+
+- Dates alone are not enough. 20 films, mostly old ones, had no home date but could be watched.
+- "Buy" on its own does not count. Three films still in cinemas were listed for sale in Canada as
+  pre-orders.
+
+A film that fails the test goes in `notOutAtHome[]` in the output, is logged, and is not in the
+report, the push or the dashboard list. It becomes a gap on the first run after it comes out. It
+has no ledger row until then, so it is announced at that point.
+
+All calls go through `callService('tmdb', ...)` with a cache key per path. Writes
 `data/out/franchise-gaps.json`, sorted by collection, year, then title, with a
 `collectionExamples` map (one owned title per collection, so the report can say "You own: X").
 `timeoutMs` 30 minutes, `maxRetries: 3`.
@@ -79,6 +94,8 @@ How it handles trouble:
 - A collection fetch that errors is logged and the loop carries on. The file is still written,
   and then the stage throws, so the run fails and is retried.
 - A `/movie/{id}` fetch that errors is treated the same way: the other films are still checked, then
+  the stage throws.
+- A home-release check that errors leaves that film out of `gaps`, the rest are still checked, then
   the stage throws.
 - A TMDB quota stop ends the pass early with a warning, and the stage writes what it has and
   succeeds. A quota stop in pass 1 skips pass 2 entirely. Either way that run's

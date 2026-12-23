@@ -104,8 +104,8 @@ Twenty-five workflows, all included in this repo as working examples.
 | plex-poster-backup | Keeps a copy of every poster your library shows, week by week, so chosen artwork can be put back, and tells you when any poster changed and why. |
 | plex-poster-lock | Locks the poster of anything new once a week, so Plex's metadata refresh can't swap it. |
 | mount-keeper | Keeps the NAS shares mounted, because macOS drops them and everything else depends on them. |
-| missing-movies | Finds collections you own part of, and tells you which films are missing. |
-| missing-tv-seasons | Spots complete seasons of shows you follow that you haven't got yet. |
+| missing-movies | Finds collections you own part of, and tells you which films are missing, once they are out to watch at home. |
+| missing-tv-seasons | Spots complete seasons of shows you follow that you haven't got yet, once they are out to watch at home. |
 | movie-recommendations | Reads your library's taste and suggests films worth adding, monthly. |
 | tv-recommendations | The same for television. |
 
