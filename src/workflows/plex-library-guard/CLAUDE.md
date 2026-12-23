@@ -22,7 +22,12 @@ and 3 retries. It declares no `inputKeys()`, so the workflow is not limitable. E
    that is only listed differently is not missing: its path is still listed, or a file of exactly
    the same size turned up under a new path (one new file accounts for one old one). The key
    belongs to Plex's entry, so renumbering an episode changes it (`plex-episode-check`, 2026-12).
-   A file listed for two episodes counts its bytes once in the size comparison. Then:
+   A file listed for two episodes counts its bytes once in the size comparison.
+   A gone file is a removed copy, not a missing one, when the same title still has a file of
+   exactly the same size on another volume (the first folder of the path). It is logged as
+   `REMOVED COPY` and its bytes are not a drop. This covers a slow move between volumes, where
+   one snapshot lists both copies and the next lists only the new one: that sent a false alert
+   for 22 films on 2026-12-23. Then:
    a total-size drop beyond `PLEX_GUARD_DROP_GB` (default 0, any decrease) and/or any
    missing file triggers ONE combined urgent push (`rotating_light,warning` tags) naming up
    to 20 missing titles. The full list always lands in `data/out/guard-report.json` (written

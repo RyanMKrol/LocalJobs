@@ -121,12 +121,14 @@ export function readSnapshot(path: string): LibrarySnapshotFile | null {
 
 /** The outcome of diffing this run's snapshot against the previous one. */
 export interface SnapshotDiff {
-  /** `prev.totalBytes - current.totalBytes` (positive = shrink). */
+  /** `prev.totalBytes - current.totalBytes` (positive = shrink), leaving out repeated bytes and removed copies. */
   dropBytes: number;
   /** Whether the drop exceeds the configured GB threshold. */
   dropExceeds: boolean;
   /** Files present in the previous snapshot but absent now. */
   missing: SnapshotFileEntry[];
+  /** Files that are gone, but whose title still has a same-size copy on another volume (logged, never alerted). */
+  removedCopies: SnapshotFileEntry[];
   /** Files present now that were not in the previous snapshot (logged, never alerted). */
   addedCount: number;
 }
@@ -146,6 +148,11 @@ function repeatedBytes(files: SnapshotFileEntry[]): number {
   return bytes;
 }
 
+/** The volume a path is on: its first folder ("/volume1/Movies/x.mkv" is on "volume1"). */
+function volumeOf(file: string): string {
+  return file.split('/').find((part) => part.length > 0) ?? '';
+}
+
 /**
  * Diff the previous snapshot against this run's. A missing file is one whose
  * key was in the previous inventory but not the current one, AND that is not
@@ -157,9 +164,15 @@ function repeatedBytes(files: SnapshotFileEntry[]): number {
  * size turned up that was not listed before. Each new file accounts for one old one
  * only, so a real deletion next to a rename is still reported.
  *
+ * A slow move between volumes can have both copies listed in one snapshot and only the
+ * new one in the next, so nothing new turns up to account for the old copy (22 films,
+ * 2026-12-23). A gone file is therefore a removed copy, not a missing file, when the same
+ * title still has a file of exactly the same size on another volume.
+ *
  * The size check compares totals: any drop beyond `thresholdGb` (default 0,
  * meaning any decrease at all) is alert-worthy. Bytes that were only counted
- * twice (a file listed for two episodes) don't count as a drop.
+ * twice (a file listed for two episodes) don't count as a drop, and neither do the
+ * bytes of a removed copy.
  */
 export function diffSnapshots(prev: LibrarySnapshotFile, current: LibrarySnapshotFile, thresholdGb: number): SnapshotDiff {
   const currentKeys = new Set(current.files.map((f) => f.key));
@@ -182,13 +195,34 @@ export function diffSnapshots(prev: LibrarySnapshotFile, current: LibrarySnapsho
     movedTo.set(fileId(f), path);
     return true;
   };
-  const missing = prev.files.filter((f) => !currentKeys.has(f.key) && !stillThere(f));
+  const currentBySize = new Map<number, SnapshotFileEntry[]>();
+  for (const f of current.files) {
+    const sameSize = currentBySize.get(f.bytes);
+    if (sameSize) sameSize.push(f);
+    else currentBySize.set(f.bytes, [f]);
+  }
+  const hasCopyElsewhere = ({ file, bytes, ratingKey, type, title }: SnapshotFileEntry): boolean =>
+    file !== null &&
+    bytes > 0 &&
+    (currentBySize.get(bytes) ?? []).some(
+      (c) =>
+        c.file !== null &&
+        volumeOf(c.file) !== volumeOf(file) &&
+        (c.ratingKey === ratingKey || (c.type === type && c.title === title)),
+    );
+
+  const gone = prev.files.filter((f) => !currentKeys.has(f.key) && !stillThere(f));
+  const removedCopies = gone.filter(hasCopyElsewhere);
+  const missing = gone.filter((f) => !removedCopies.includes(f));
   const addedCount = current.files.filter((f) => !prevKeys.has(f.key)).length;
-  const dropBytes = prev.totalBytes - repeatedBytes(prev.files) - (current.totalBytes - repeatedBytes(current.files));
+  const removedCopyBytes = removedCopies.reduce((n, f) => n + f.bytes, 0) - repeatedBytes(removedCopies);
+  const dropBytes =
+    prev.totalBytes - repeatedBytes(prev.files) - removedCopyBytes - (current.totalBytes - repeatedBytes(current.files));
   return {
     dropBytes,
     dropExceeds: dropBytes > thresholdGb * 1024 ** 3,
     missing,
+    removedCopies,
     addedCount,
   };
 }

@@ -38,7 +38,8 @@ export interface ScanOpts {
  * media Part), diff it against the previous run's persisted snapshot, and announce
  * ONE urgent alert if the total library size dropped beyond PLEX_GUARD_DROP_GB
  * (default 0, any decrease) or if any previously-seen file is missing (named
- * in the push, up to 20; all of them in guard-report.json).
+ * in the push, up to 20; all of them in guard-report.json). A file whose title still
+ * has a same-size copy on another volume is logged, and is neither missing nor a drop.
  *
  * The core invariant is the write ORDERING: the baseline snapshot is only
  * overwritten AFTER the alert is saved (`ctx.announce`, which the framework then
@@ -109,8 +110,11 @@ export async function runScan(ctx: AnnouncingContext, opts: ScanOpts = {}): Prom
 
   ctx.log(
     `Diff vs ${prev.generatedAt}: total ${formatBytes(prev.totalBytes)} → ${current.totalHuman} ` +
-      `(drop ${formatBytes(Math.max(diff.dropBytes, 0))}), missing ${diff.missing.length}, added ${diff.addedCount}.`,
+      `(drop ${formatBytes(Math.max(diff.dropBytes, 0))}), missing ${diff.missing.length}, removed copies ${diff.removedCopies.length}, added ${diff.addedCount}.`,
   );
+  for (const f of diff.removedCopies) {
+    ctx.log(`  REMOVED COPY: ${f.title} (${f.file}) — ${formatBytes(f.bytes)}. A same-size copy is still listed on another volume.`);
+  }
   for (const f of diff.missing) {
     ctx.log(`  MISSING: ${f.title}${f.file ? ` (${f.file})` : ''} — ${formatBytes(f.bytes)}`, 'error');
   }
