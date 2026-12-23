@@ -134,7 +134,58 @@ const prevSnap = buildSnapshot(movies, episodes, '4', '5', new Date('2026-08-08T
   const one = diffSnapshots(twins, buildSnapshot([], [ep('c', 3, 3, '/tv/z.mkv', 50)], '4', '5', now), 0);
   assert.equal(one.missing.length, 1, 'one new file accounts for one old one, not two');
 }
-console.log('  ✓ diffSnapshots: missing/added detection + drop threshold semantics + renumbered seasons');
+{
+  // A move between volumes with a snapshot taken half way: both copies listed, then only the new one (2026-12-23).
+  const film = (ratingKey: string, title: string, files: [number, string, number][]): GuardMovieMeta => ({
+    title, year: 1979, ratingKey, Media: files.map(([id, file, size]) => ({ Part: [{ id, file, size }] })),
+  });
+  const lib = (...films: GuardMovieMeta[]) => buildSnapshot(films, [], '4', '5', now);
+  const other = film('o', 'Other', [[90, '/volume2/Movies/other.mkv', 30]]);
+
+  const both = lib(film('a', 'Apocalypse Now', [[1, '/volume2/Movies/an.mkv', 80], [2, '/volume1/Movies/an.mkv', 80]]), other);
+  const moved = diffSnapshots(both, lib(film('a', 'Apocalypse Now', [[2, '/volume1/Movies/an.mkv', 80]]), other), 0);
+  assert.deepEqual(moved.missing, [], 'the old copy is not missing while the new one is listed');
+  assert.deepEqual(moved.removedCopies.map((f) => f.key), ['a::1']);
+  assert.equal(moved.dropBytes, 0, 'and its bytes are not a drop');
+  assert.equal(moved.dropExceeds, false);
+
+  const twoEntries = lib(film('a', 'Apocalypse Now', [[1, '/volume2/Movies/an.mkv', 80]]), film('b', 'Apocalypse Now', [[2, '/volume1/Movies/an.mkv', 80]]));
+  assert.deepEqual(
+    diffSnapshots(twoEntries, lib(film('b', 'Apocalypse Now', [[2, '/volume1/Movies/an.mkv', 80]])), 0).missing,
+    [],
+    'the copies can be two Plex entries with one title',
+  );
+
+  const withLoss = diffSnapshots(both, lib(film('a', 'Apocalypse Now', [[2, '/volume1/Movies/an.mkv', 80]])), 0);
+  assert.deepEqual(withLoss.missing.map((f) => f.key), ['o::90'], 'a real loss in the same run is still reported');
+  assert.equal(withLoss.dropBytes, 30, 'with only its own bytes');
+
+  const bothGone = diffSnapshots(both, lib(other), 0);
+  assert.equal(bothGone.missing.length, 2, 'losing every copy is a loss');
+  assert.equal(bothGone.dropBytes, 160);
+
+  const stillMissing = (survivor: GuardMovieMeta, why: string) => {
+    const before = lib(film('a', 'Apocalypse Now', [[1, '/volume2/Movies/an.mkv', 80]]), survivor);
+    const diff = diffSnapshots(before, lib(survivor), 0);
+    assert.deepEqual(diff.missing.map((f) => f.key), ['a::1'], why);
+    assert.equal(diff.dropBytes, 80, why);
+  };
+  stillMissing(film('b', 'Apocalypse Now', [[2, '/volume1/Movies/an.mkv', 79]]), 'a copy of another size does not count');
+  stillMissing(film('b', 'Another Film', [[2, '/volume1/Movies/af.mkv', 80]]), 'another title of the same size does not count');
+  stillMissing(film('b', 'Apocalypse Now', [[2, '/volume2/Films/an.mkv', 80]]), 'a copy on the same volume does not count');
+
+  // One file holding two episodes is listed twice, so its bytes must come off once.
+  const ep = (index: number, ids: [number, string][]): GuardEpisodeMeta => ({
+    title: `E${index}`, grandparentTitle: 'Show', parentIndex: 1, index, ratingKey: `e${index}`, Media: ids.map(([id, file]) => ({ Part: [{ id, file, size: 40 }] })),
+  });
+  const v1 = '/volume1/TV/e01-e02.mkv';
+  const v2 = '/volume2/TV/e01-e02.mkv';
+  const doubles = buildSnapshot([], [ep(1, [[1, v2], [2, v1]]), ep(2, [[3, v2], [4, v1]])], '4', '5', now);
+  const oneDouble = diffSnapshots(doubles, buildSnapshot([], [ep(1, [[2, v1]]), ep(2, [[4, v1]])], '4', '5', now), 0);
+  assert.deepEqual(oneDouble.missing, []);
+  assert.equal(oneDouble.dropBytes, 0);
+}
+console.log('  ✓ diffSnapshots: missing/added detection + drop threshold semantics + renumbered seasons + removed copies');
 
 // ── isSuspectRead boundaries ──
 assert.equal(isSuspectRead(100, 51), true, '51% of 100 files missing is suspect');
@@ -146,15 +197,15 @@ console.log('  ✓ isSuspectRead: ratio + small-library floor boundaries');
 
 // ── buildAlertPush ──
 {
-  const nothing = buildAlertPush({ dropBytes: -5, dropExceeds: false, missing: [], addedCount: 2 }, prevSnap, snap);
+  const nothing = buildAlertPush({ dropBytes: -5, dropExceeds: false, missing: [], removedCopies: [], addedCount: 2 }, prevSnap, snap);
   assert.equal(nothing, null, 'stable/growing with nothing missing builds no push');
 
-  const dropOnly = buildAlertPush({ dropBytes: 3 * GB, dropExceeds: true, missing: [], addedCount: 0 }, prevSnap, snap);
+  const dropOnly = buildAlertPush({ dropBytes: 3 * GB, dropExceeds: true, missing: [], removedCopies: [], addedCount: 0 }, prevSnap, snap);
   assert.ok(dropOnly);
   assert.match(dropOnly.title, /-3\.0 GB/);
   assert.ok(!dropOnly.title.includes('missing'), 'drop-only title names no missing files');
 
-  const missingOnly = buildAlertPush({ dropBytes: 0, dropExceeds: false, missing: [prevSnap.files[0]], addedCount: 0 }, prevSnap, snap);
+  const missingOnly = buildAlertPush({ dropBytes: 0, dropExceeds: false, missing: [prevSnap.files[0]], removedCopies: [], addedCount: 0 }, prevSnap, snap);
   assert.ok(missingOnly);
   assert.match(missingOnly.title, /1 file\(s\) missing/);
   assert.ok(missingOnly.body.includes('Heat (1995)'), 'body names the missing title');
@@ -165,6 +216,7 @@ console.log('  ✓ isSuspectRead: ratio + small-library floor boundaries');
       dropBytes: 30 * GB,
       dropExceeds: true,
       missing: Array.from({ length: ALERT_LIST_CAP + 5 }, (_, i) => ({ key: `k${i}`, ratingKey: `r${i}`, type: 'movie' as const, title: `Movie ${i}`, file: null, bytes: GB })),
+      removedCopies: [],
       addedCount: 0,
     },
     prevSnap,

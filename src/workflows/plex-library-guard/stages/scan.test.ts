@@ -96,6 +96,22 @@ describe('runScan (plex-library-guard)', () => {
     assert.equal(snap?.fileCount, 2, 'baseline overwritten after the successful alert');
   });
 
+  it('an old copy that goes after a move between volumes sends no push, and is logged', async () => {
+    const copy = (id: number, volume: string) => ({ Part: [{ id, file: `/${volume}/Movies/m1.mkv`, size: 80 * GB }] });
+    const calls: Announcement[] = [];
+    const both = fakePlex([{ ...movie(1), Media: [copy(1, 'volume2'), copy(2, 'volume1')] }], [episode(1)]);
+    await runScan(fakeCtx(calls), { now: new Date('2026-08-04T11:30:00Z'), plexFetch: both.fetch });
+
+    const logs: string[] = [];
+    const ctx: AnnouncingContext = { ...fakeCtx(calls), log: (message) => void logs.push(message) };
+    const moved = fakePlex([{ ...movie(1), Media: [copy(2, 'volume1')] }], [episode(1)]);
+    await runScan(ctx, { now: new Date('2026-08-05T11:30:00Z'), plexFetch: moved.fetch });
+
+    assert.equal(calls.length, 0, 'the film is still in the library');
+    assert.ok(logs.some((l) => l.includes('REMOVED COPY: Movie 1 (2020)')), 'the run log names the removed copy');
+    assert.equal(readSnapshot(plexLibraryGuardConfig.snapshotOut)?.fileCount, 2, 'baseline advanced');
+  });
+
   it('an alert that cannot be saved throws AND leaves the baseline untouched, so the retry re-alerts', async () => {
     const before = fakePlex([movie(1), movie(2)], [episode(1)]);
     const seedNow = new Date('2026-08-06T10:30:00Z');
