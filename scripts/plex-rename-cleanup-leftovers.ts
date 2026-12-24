@@ -16,6 +16,8 @@
  *     path, so any mistake is a drag-and-drop away from being undone. Empty the
  *     Synology recycle bin to reclaim the space.
  *  4. Directories are only removed once a fresh listing shows them empty.
+ *  5. A folder in which anything was changed in the last PLEX_RENAME_MIN_AGE_DAYS days is
+ *     left alone: it may still be downloading.
  *
  * Manual, never scheduled. DRY RUN by default — pass --apply to act.
  *
@@ -25,6 +27,7 @@
  */
 import 'dotenv/config';
 import { plexRenameConfig } from '../src/workflows/plex-rename/config.js';
+import { unfinishedInFolder } from '../src/workflows/plex-rename/downloading.js';
 import { mountHealthy, plexToLocal, realWriteFs, type WriteFsSeam } from '../src/workflows/plex-rename/lib.js';
 import { pathKey, posixBasename, splitExt } from '../src/workflows/plex-rename/naming.js';
 import { ledgerSuccessRows } from '../src/workflows/plex-rename/stages/ledger.js';
@@ -142,6 +145,12 @@ export async function cleanupLeftovers(
         if (CANONICAL_DIR.test(entry.name)) continue;
         if (entry.name.startsWith('#') || entry.name.startsWith('@')) continue; // #recycle, @eaDir
         const folder = `${libRoot}/${entry.name}`;
+        // Rule 5: Plex does not list every file of a download that is still coming in, so rule 1 would let it through.
+        const unfinished = await unfinishedInFolder(fs, folder, { minAgeMs: plexRenameConfig.minAgeDays * 86_400_000, now: Date.now() });
+        if (unfinished) {
+          log(`  ${entry.name}: left alone, ${unfinished}`);
+          continue;
+        }
         const { files, dirs } = await walk(fs, folder);
 
         const candidates: Candidate[] = [];

@@ -188,6 +188,7 @@ test('the folder is checked again before the first rename', async () => {
   for (const [change, why] of [
     [(w: ReturnType<typeof world>, p: string) => void w.fs.files.delete(p), /not on disk/],
     [(w: ReturnType<typeof world>, p: string) => void w.fs.files.set(p, 'a different file'), /not the size/],
+    [(w: ReturnType<typeof world>, p: string) => void w.fs.files.set(p, w.fs.files.get(p)!.replace('x', '\0')), /parts missing/],
   ] as const) {
     const w = world();
     await w.survey();
@@ -200,6 +201,11 @@ test('the folder is checked again before the first rename', async () => {
   await w.survey();
   await w.correct({ now: () => new Date(3 * DAY) });
   assert.deepEqual(w.events, [], 'a file that may still be downloading');
+  const other = `/Volumes/Share/TV/${w.folder}/The.Office.S06E08.mkv.!qB`;
+  w.fs.files.set(other, 'x');
+  await w.correct();
+  assert.deepEqual(w.events, [], 'another episode is still coming in');
+  w.fs.files.delete(other);
   await w.correct({ probeHealth: async () => ({ ok: false, ms: 1, error: 'slow' }) });
   assert.deepEqual(w.events, [], 'Plex not answering');
   await w.correct({ maxSeasons: 0 });

@@ -120,6 +120,7 @@ export type VerifyIneligibleReason =
   | 'mount-missing'
   | 'file-missing'
   | 'too-recent'
+  | 'still-downloading'
   | 'size-mismatch'
   | 'size-unknown'
   | 'target-exists'

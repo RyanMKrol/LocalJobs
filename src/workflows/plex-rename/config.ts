@@ -30,6 +30,12 @@ export function parsePathMap(raw: string | undefined): PathMapPair[] {
   return pairs;
 }
 
+/** A typo must never switch the still-downloading guard off, so anything that is not a number of days means 7. */
+export function parseMinAgeDays(raw: string | undefined): number {
+  const days = raw?.trim() ? Number(raw) : 7;
+  return Number.isFinite(days) && days >= 0 ? days : 7;
+}
+
 /**
  * Config for the plex-rename workflow. Plex connectivity itself lives in the
  * shared `src/core/plex-client.ts`; the movie/TV sections reuse the SAME
@@ -54,10 +60,10 @@ export const plexRenameConfig = {
 
   /**
    * The still-downloading guard: a file whose mtime is within this many days
-   * is NOT eligible to move (downloads land directly in the library folders,
-   * so recency is the only in-flight signal). Owner-chosen default: 7.
+   * is NOT eligible to move. One of the four signs in downloading.ts.
+   * Owner-chosen default: 7, also used when the setting is not a number.
    */
-  minAgeDays: Number(process.env.PLEX_RENAME_MIN_AGE_DAYS ?? '7'),
+  minAgeDays: parseMinAgeDays(process.env.PLEX_RENAME_MIN_AGE_DAYS),
 
   /**
    * Daily move quota (media files; sidecars ride along uncounted), enforced

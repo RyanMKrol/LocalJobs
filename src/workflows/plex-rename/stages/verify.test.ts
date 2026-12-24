@@ -49,6 +49,9 @@ function memFs(files: Record<string, FakeFile>): ReadFsSeam {
     async readFile(path) {
       return files[path]?.content ?? null;
     },
+    async sampleBlocks() {
+      return { sampled: 1, empty: 0 };
+    },
   };
 }
 
@@ -354,4 +357,17 @@ test('verify: a .plexmatch in the SOURCE tree that is byte-identical to ours doe
   );
   assert.equal(blocked.eligible, false);
   assert.equal(blocked.reason, 'existing-plexmatch');
+});
+
+test('verify: a file waits for the rest of its download, and for the subtitles that move with it', async () => {
+  const video = { '/Volumes/Share/Movies/Rel/A.Movie.2016.mkv': { size: 1000 } };
+  const part2 = await verdict({ ...HEALTHY_MOUNT, ...video, '/Volumes/Share/Movies/Rel/Extras/B.mkv': { size: 9, mtimeMs: FRESH_MTIME } }, movieRows());
+  assert.equal(part2.reason, 'still-downloading');
+
+  // Loose in the library: a neighbour is somebody else's download, a subtitle with the same name is not.
+  const loose = movieRows({ from: '/volume1/Share/Movies/A.Movie.2016.mkv' });
+  const alone = { ...HEALTHY_MOUNT, '/Volumes/Share/Movies/A.Movie.2016.mkv': { size: 1000 }, '/Volumes/Share/Movies/Other.mkv': { size: 9, mtimeMs: FRESH_MTIME } };
+  assert.equal((await verdict(alone, loose)).eligible, true);
+  const withSub = await verdict({ ...alone, '/Volumes/Share/Movies/A.Movie.2016.en.srt': { size: 5, mtimeMs: FRESH_MTIME } }, loose);
+  assert.equal(withSub.reason, 'still-downloading');
 });

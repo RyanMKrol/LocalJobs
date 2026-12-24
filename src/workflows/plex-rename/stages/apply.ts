@@ -6,6 +6,7 @@ import { plexRefreshSection, triggerButlerBackup } from '../../../core/plex-clie
 import { capStatus, isWorkItemDone, markWorkItem, recordUsage, usageToday } from '../../../db/store.js';
 import { plexRenameConfig } from '../config.js';
 import { analyzeJournal, findLatestJournal, JournalWriter, readJournal, type ItemJournalState, type JournalOp } from '../journal.js';
+import { folderChecker, holesIn, releaseFolder, unfinishedSign } from '../downloading.js';
 import { selectedIdentity, type ArtworkKind, type ArtworkSelection } from '../artwork.js';
 import {
   fetchArtworkCandidates,
@@ -289,6 +290,7 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
   const minAgeMs = minAgeDays * 24 * 60 * 60 * 1000;
   const reportPath = resolve(reportDir, `rename-report-${now().toISOString().replace(/[:.]/g, '-')}.md`);
 
+  const unfinishedInRelease = folderChecker(fs);
   let healthStopped = false;
   for (let i = 0; i < batch.length; i++) {
     const { itemKey, verify, discover } = batch[i];
@@ -321,7 +323,13 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
       const st = await fs.stat(verify.localFrom!);
       if (!st || !st.isFile) return `source no longer present: ${verify.localFrom}`;
       if (st.size !== verify.bytes) return `size changed since verify (${st.size} ≠ ${verify.bytes})`;
-      if (now().getTime() - st.mtimeMs < minAgeMs) return 'modified again within the still-downloading window';
+      const rule = { minAgeMs, now: now().getTime() };
+      const recent = unfinishedSign(verify.localFrom!, st.mtimeMs, rule);
+      if (recent) return recent;
+      const libraryRoot = discover?.rootPath ? plexToLocal(discover.rootPath, pathMap) : null;
+      const release = libraryRoot && releaseFolder(verify.localFrom!, libraryRoot);
+      const unfinished = release && (await unfinishedInRelease(release, rule));
+      if (unfinished) return unfinished;
       if (!verify.caseOnly && (await fs.stat(verify.localTo!))) return `target appeared since verify: ${verify.localTo}`;
       if (strategy === 'copy-verify') {
         // Space checks only matter when bytes are actually copied — an atomic
@@ -345,6 +353,9 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
       for (const s of verify.sidecars ?? []) {
         const localFrom = plexToLocal(s.from, pathMap);
         const localTo = plexToLocal(s.to, pathMap);
+        const sidecarSt = localFrom ? await fs.stat(localFrom) : null;
+        const sidecarSign = sidecarSt && unfinishedSign(s.from, sidecarSt.mtimeMs, rule);
+        if (sidecarSign) return `a file that would move with it: ${sidecarSign}`;
         if (!localTo) continue;
         // A case-only sidecar rename resolves to the SAME file on a
         // case-insensitive share, so its target ALWAYS stats as present — that
@@ -355,7 +366,7 @@ export async function runApply(ctx: JobContext, opts: ApplyOverrides = {}): Prom
         if (localFrom && pathKey(localFrom) === pathKey(localTo)) continue;
         if (await fs.stat(localTo)) return `sidecar target appeared since verify: ${s.to}`;
       }
-      return null;
+      return holesIn(fs, verify.localFrom!);
     };
     const skipReason = await softSkip();
     if (skipReason) {

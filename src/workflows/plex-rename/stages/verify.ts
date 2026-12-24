@@ -1,6 +1,7 @@
 import type { JobContext } from '../../../core/types.js';
 import { markWorkItem, pruneSnapshotRows } from '../../../db/store.js';
 import { plexRenameConfig } from '../config.js';
+import { folderChecker, releaseFolder, unfinishedSign } from '../downloading.js';
 import { mountHealthy, plexToLocal, realReadFs, shareOf, type ReadFsSeam } from '../lib.js';
 import {
   buildPlexmatch,
@@ -61,7 +62,7 @@ export async function runVerify(ctx: JobContext, opts: VerifyOverrides = {}): Pr
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   ctx.log('plex-rename-verify starting — read-only local-disk reality check, recomputed every run.');
   ctx.log(`Path map: ${pathMap.map((p) => `${p.plex} → ${p.local}`).join(' ; ') || 'EMPTY — set PLEX_RENAME_PATH_MAP; every item will be unmapped-path'}`);
-  ctx.log(`Still-downloading guard: files modified within ${minAgeDays} day(s) are ineligible.`);
+  ctx.log(`Still-downloading guard: files modified within ${minAgeDays} day(s) are ineligible, and so are the files downloaded with them.`);
 
   // Mount preflight — once per mapped share.
   const mountOk = new Map<string, boolean>();
@@ -79,6 +80,7 @@ export async function runVerify(ctx: JobContext, opts: VerifyOverrides = {}): Pr
   ctx.progress(5, `${planRows.length} candidate(s)`);
 
   const minAgeMs = minAgeDays * 24 * 60 * 60 * 1000;
+  const unfinishedInRelease = folderChecker(fs);
   let eligibleCount = 0;
   const reasonCounts = new Map<string, number>();
 
@@ -154,11 +156,17 @@ export async function runVerify(ctx: JobContext, opts: VerifyOverrides = {}): Pr
       );
       continue;
     }
-    const age = now() - st.mtimeMs;
-    if (age < minAgeMs) {
-      record(
-        ineligible(withLocal, 'too-recent', `modified ${(age / 86_400_000).toFixed(1)} day(s) ago (< ${minAgeDays}d window) — possibly still downloading`),
-      );
+    const rule = { minAgeMs, now: now() };
+    const recent = unfinishedSign(localFrom, st.mtimeMs, rule);
+    if (recent) {
+      record(ineligible(withLocal, 'too-recent', `${recent} (window: ${minAgeDays} days)`));
+      continue;
+    }
+    const localRoot = plexToLocal(discover.rootPath, pathMap);
+    const release = localRoot && releaseFolder(localFrom, localRoot);
+    const unfinished = release && (await unfinishedInRelease(release, rule));
+    if (unfinished) {
+      record(ineligible(withLocal, 'still-downloading', unfinished));
       continue;
     }
 
@@ -213,7 +221,11 @@ export async function runVerify(ctx: JobContext, opts: VerifyOverrides = {}): Pr
     sidecarPlan.leftBehind.push(...nestedPlan.leftBehind);
 
     let sidecarCollision: string | null = null;
+    let sidecarUnfinished: string | null = null;
     for (const s of sidecarPlan.moves) {
+      const localSidecarFrom = plexToLocal(s.from, pathMap);
+      const sidecarSt = localSidecarFrom ? await fs.stat(localSidecarFrom) : null;
+      sidecarUnfinished ??= sidecarSt && unfinishedSign(s.from, sidecarSt.mtimeMs, rule);
       if (pathKey(s.from) === pathKey(s.to)) continue;
       const localSidecarTo = plexToLocal(s.to, pathMap);
       if (!localSidecarTo) continue;
@@ -222,6 +234,10 @@ export async function runVerify(ctx: JobContext, opts: VerifyOverrides = {}): Pr
         sidecarCollision = s.to;
         break;
       }
+    }
+    if (sidecarUnfinished) {
+      record(ineligible(withLocal, 'still-downloading', `a file that would move with it: ${sidecarUnfinished}`));
+      continue;
     }
     if (sidecarCollision) {
       record(ineligible(withLocal, 'sidecar-collision', `sidecar target already exists: ${sidecarCollision} — all-or-nothing per item`));
