@@ -2,8 +2,6 @@
 // TMDB response shapes), plus the franchise-gap shapes the separate
 // `missing-movies` workflow imports from here.
 
-import type { TmdbReleaseDates, TmdbWatchProviders } from '../../core/home-release.js';
-
 /** One movie as snapshotted from Plex (stage 1 output), with taste metadata. */
 export interface PlexMovie {
   title: string;
@@ -126,12 +124,6 @@ export interface PlexMovieMeta {
 /** TMDB `/movie/{id}` — only `belongs_to_collection`. */
 export interface TmdbMovieDetail {
   belongs_to_collection?: { id: number; name: string } | null;
-}
-
-/** TMDB `/movie/{id}` with `append_to_response=release_dates,watch/providers`. */
-export interface TmdbMovieAvailability {
-  release_dates?: TmdbReleaseDates;
-  'watch/providers'?: TmdbWatchProviders;
 }
 
 /** One film in a TMDB collection's `parts[]`. */
