@@ -84,6 +84,10 @@ When TMDB has neither, a film with status `Released` that came out more than two
 assumed to be out (the owner's decision, 24 December 2026). Without this, Jungle Woman (1944) and
 The Jungle Captive (1945) were left out. The status check is there because an announced film can
 keep an old date it never met. A home release date still to come overrules the assumption.
+An audit that day found no such film: the 76 announced or unreleased films in the owner's
+collections all had a future date or none, and either one keeps a film off the list. A shelved film
+that TMDB wrongly marks as Released (The Day the Clown Cried is one) would get through. Dismiss it
+if one turns up.
 
 A film that fails the test goes in `notOutAtHome[]` in the output, is logged, and is not in the
 report, the push or the dashboard list. It becomes a gap on the first run after it comes out. It
