@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { JobContext } from '../../../engine/index.js';
-import type { FranchiseGapsFile, TmdbCollectionDetail, TmdbMovieAvailability, TmdbMovieDetail } from '../../movies/types.js';
+import type { TmdbFilmRelease } from '../../../core/home-release.js';
+import type { FranchiseGapsFile, TmdbCollectionDetail, TmdbMovieDetail } from '../../movies/types.js';
 import { runFranchiseGaps } from './franchise-gaps.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'franchise-gaps-'));
@@ -22,7 +23,7 @@ const collection = {
 } as unknown as TmdbCollectionDetail;
 const movie = { belongs_to_collection: { id: 9, name: 'Fine Collection' } } as unknown as TmdbMovieDetail;
 const fetchCollection = async (): Promise<TmdbCollectionDetail> => collection;
-const fetchAvailability = async (): Promise<TmdbMovieAvailability> => ({ 'watch/providers': { results: { US: { flatrate: [{}] } } } });
+const fetchAvailability = async (): Promise<TmdbFilmRelease> => ({ 'watch/providers': { results: { US: { flatrate: [{}] } } } });
 
 await assert.rejects(
   () => runFranchiseGaps(ctx, {

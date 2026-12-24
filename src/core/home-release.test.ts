@@ -16,6 +16,15 @@ for (const kind of ['flatrate', 'free', 'ads', 'rent']) {
 }
 assert.equal(isFilmOutAtHome({ 'watch/providers': offered('buy') }, NOW), false, 'on sale alone may be a pre-order');
 assert.equal(isFilmOutAtHome({}, NOW), false, 'no data is not out');
+
+const undocumented = (release_date: string | null, status = 'Released') => ({ status, release_date });
+assert.equal(isFilmOutAtHome(undocumented('1944-06-01'), NOW), true, 'an old film with no home data is assumed out');
+assert.equal(isFilmOutAtHome(undocumented('2024-12-23'), NOW), true, 'just over two years');
+assert.equal(isFilmOutAtHome(undocumented('2024-12-24'), NOW), false, 'exactly two years is not over two years');
+assert.equal(isFilmOutAtHome(undocumented('2020-01-01', 'In Production'), NOW), false, 'an old date that slipped');
+assert.equal(isFilmOutAtHome(undocumented(null), NOW), false, 'no date');
+assert.equal(isFilmOutAtHome({ ...dated(4, '2027-02-01'), ...undocumented('2020-01-01') }, NOW), false, 'a home date still to come wins');
+console.log('  ✓ a released film over two years old with no home data is assumed out');
 console.log('  ✓ a film is out at home by a past digital, disc or TV date, or by streaming or renting');
 
 for (const kind of ['flatrate', 'free', 'ads', 'rent', 'buy']) assert.equal(isSeasonOutAtHome(offered(kind)), true);

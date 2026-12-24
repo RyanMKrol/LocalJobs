@@ -44,19 +44,36 @@ export function isOnSale(providers: TmdbWatchProviders | undefined): boolean {
   return Object.values(providers?.results ?? {}).some((c) => (c.buy?.length ?? 0) > 0);
 }
 
+/** How long after its release a film counts as out at home when TMDB has no home release for it. */
+const ASSUMED_OUT_AFTER_YEARS = 2;
+
+/** What `/movie/{id}` says about a film's release, with `release_dates` and `watch/providers` appended. */
+export interface TmdbFilmRelease {
+  /** Released, Planned, In Production, Post Production, Rumored or Canceled. */
+  status?: string;
+  release_date?: string | null;
+  release_dates?: TmdbReleaseDates;
+  'watch/providers'?: TmdbWatchProviders;
+}
+
 /**
  * Is a film out at home? Yes with a digital, disc or TV release dated today or earlier in any
  * country, or a service that streams or rents it. The second test matters for older films, whose
  * home release dates TMDB often lacks. A film that is only on sale does not count: stores list
  * films still in cinemas as pre-orders.
+ *
+ * With neither, and no home release date still to come, a film that came out more than two years
+ * ago is assumed to be out: TMDB has no home release data for some old films that are on disc. Its
+ * status must be Released, because an announced film can keep an old date it never met.
  */
-export function isFilmOutAtHome(
-  film: { release_dates?: TmdbReleaseDates; 'watch/providers'?: TmdbWatchProviders },
-  now: Date,
-): boolean {
+export function isFilmOutAtHome(film: TmdbFilmRelease, now: Date): boolean {
   const first = firstHomeRelease(film.release_dates);
   if (first !== null && first <= now.toISOString().slice(0, 10)) return true;
-  return isStreamingOrRentable(film['watch/providers']);
+  if (isStreamingOrRentable(film['watch/providers'])) return true;
+  const cutoff = new Date(now);
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - ASSUMED_OUT_AFTER_YEARS);
+  return first === null && film.status === 'Released' && !!film.release_date &&
+    film.release_date < cutoff.toISOString().slice(0, 10);
 }
 
 /**

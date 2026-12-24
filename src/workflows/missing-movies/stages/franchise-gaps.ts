@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { QuotaExceededError, callService } from '../../../core/services.js';
 import type { JobContext } from '../../../engine/index.js';
-import { isFilmOutAtHome } from '../../../core/home-release.js';
+import { isFilmOutAtHome, type TmdbFilmRelease } from '../../../core/home-release.js';
 import { tmdbGet } from '../../../core/plex-client.js';
 import { buildOwnedSet, collectionGaps, collectionOwnedExample } from '../../movies/movies.js';
 import type {
@@ -9,7 +9,6 @@ import type {
   FranchiseGapsFile,
   MovieSnapshotFile,
   TmdbCollectionDetail,
-  TmdbMovieAvailability,
   TmdbMovieDetail,
 } from '../../movies/types.js';
 import { missingMoviesConfig } from '../config.js';
@@ -20,7 +19,7 @@ export type MovieFetch = (tmdbId: number) => Promise<TmdbMovieDetail>;
 /** Fetch one TMDB `/collection/{id}` detail (injectable for tests). */
 export type CollectionFetch = (collectionId: number) => Promise<TmdbCollectionDetail>;
 /** Fetch one film's release dates and watch providers (injectable for tests). */
-export type AvailabilityFetch = (tmdbId: number) => Promise<TmdbMovieAvailability>;
+export type AvailabilityFetch = (tmdbId: number) => Promise<TmdbFilmRelease>;
 
 export interface FranchiseGapsOpts {
   /** Override "now" (tests). Defaults to a fresh Date. */
@@ -45,7 +44,7 @@ const defaultCollectionFetch: CollectionFetch = (id) =>
   });
 const defaultAvailabilityFetch: AvailabilityFetch = (id) => {
   const path = `/movie/${id}?append_to_response=release_dates,watch/providers`;
-  return callService('tmdb', () => tmdbGet<TmdbMovieAvailability>(path), { cacheKey: `tmdb:${path}` });
+  return callService('tmdb', () => tmdbGet<TmdbFilmRelease>(path), { cacheKey: `tmdb:${path}` });
 };
 
 /**
