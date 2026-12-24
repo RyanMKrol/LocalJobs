@@ -91,7 +91,8 @@ own account is visible), and **files that were corrected before**.
 4. **All or nothing.** A failed rename reverses the ones before it. A record still `started` at the next
    run is a crash: `stepsMade` reads from the files how far it got and the season is put back first.
 5. **Look again before touching.** Every file of the season, moving or not, must be on disk at Plex's
-   size and older than `PLEX_RENAME_MIN_AGE_DAYS`, the share mounted, and Plex healthy.
+   size and show no sign of still downloading (`plex-rename/downloading.ts`), the share mounted, and
+   Plex healthy. Any other unfinished file in the season folder holds the season too.
 6. **Never the same file twice.** If a corrected or undone season looks wrong again, a person decides.
 
 After renaming it waits up to 20 minutes for Plex to show every file under its new number and records

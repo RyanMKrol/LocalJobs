@@ -11,7 +11,8 @@ export default defineStage({
     'share mount is present AND healthy (a stale empty mountpoint is treated as "mount missing", never as ' +
     'deleted files) on BOTH sides — a consolidating move reads one share and writes another, so the '
     + 'target share is checked too — the Plex-side paths map to local ones, the source file exists with ' +
-    'exactly the size Plex recorded, its mtime is older than the still-downloading window (default 7 days), ' +
+    'exactly the size Plex recorded, neither it nor anything downloaded with it was changed within the ' +
+    'still-downloading window (default 7 days) or has the name of an unfinished download, ' +
     'the target does not already exist (case-only renames excepted), sidecars/assets are enumerated from ' +
     'the REAL directory listing with collision checks, and no .plexmatch would ever be renamed under or ' +
     'clobbered. Records an eligible/ineligible verdict with a precise reason per item, recomputed every ' +

@@ -500,3 +500,25 @@ test('journal file existence always means real intent (none for a no-op run)', a
   assert.equal(env.butlerCalls.count, 0, 'no Butler for a run with nothing to do');
   assert.equal(existsSync(env.journalDir), true);
 });
+
+test('apply never touches a file that shows any sign of still downloading', async () => {
+  const recent = NOW.getTime() - 86_400_000;
+  const cases: [string, (dir: string, file: string) => { files: Record<string, string>; mtimes?: Record<string, number> }, RegExp][] = [
+    ['changed since verify', (_d, f) => ({ files: { [f]: 'hello world' }, mtimes: { [f]: recent } }), /may still be downloading/],
+    ['stalled for months, with holes', (_d, f) => ({ files: { [f]: 'hello\0world' } }), /parts missing/],
+    ['another file of the release is coming in', (d, f) => ({ files: { [f]: 'hello world', [`${d}/two.mkv`]: 'x' }, mtimes: { [`${d}/two.mkv`]: recent } }), /same download/],
+    ['another file has an unfinished name', (d, f) => ({ files: { [f]: 'hello world', [`${d}/two.mkv.!qB`]: 'x' } }), /same download/],
+  ];
+  for (const [what, make, why] of cases) {
+    const c = candidate();
+    c.discover.detail.rootPath = '/volume1/Share/Movies';
+    const file = c.verify.localFrom!;
+    const { files, mtimes } = make(file.slice(0, file.lastIndexOf('/')), file);
+    const fs = makeMemFs({ ...MOUNT, ...files }, { mtimes });
+    await runApply(fakeCtx(), makeEnv(fs, [c]).overrides);
+    assert.deepEqual(fs.oplog, [], what);
+    const row = getWorkItem('plex-rename-apply', c.itemKey)!;
+    assert.equal(row.status, 'skipped', what);
+    assert.match(JSON.parse(row.detail!).reason, why, what);
+  }
+});

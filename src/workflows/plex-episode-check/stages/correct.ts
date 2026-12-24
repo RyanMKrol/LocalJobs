@@ -5,6 +5,7 @@ import { callService } from '../../../core/services.js';
 import type { AnnouncingContext, JobContext } from '../../../engine/index.js';
 import { isWorkItemDone, markWorkItem, recordUsage, usageToday } from '../../../db/store.js';
 import { plexRenameConfig } from '../../plex-rename/config.js';
+import { holesIn, unfinishedInFolder, unfinishedSign } from '../../plex-rename/downloading.js';
 import { fetchAllLeaves, mountHealthy, plexToLocal, probePlexHealth, realWriteFs, shareOf, type PlexHealth, type WriteFsSeam } from '../../plex-rename/lib.js';
 import { pathKey, planSidecars, posixBasename, posixDirname, splitExt } from '../../plex-rename/naming.js';
 import { appendOriginalName, type MoveRecord } from '../../plex-rename/original-names.js';
@@ -199,14 +200,19 @@ async function prepare(d: SeasonDetail, fs: WriteFsSeam, pathMap: PathMapPair[],
   const folder = plexToLocal(d.folder, pathMap);
   if (!share || !folder) return { why: `${d.folder} is not in PLEX_RENAME_PATH_MAP` };
   if (!(await mountHealthy(share.local, fs))) return { why: `${share.local} is not mounted` };
+  const rule = { minAgeMs, now: at.getTime() };
   const listing = await fs.readdir(folder);
   if (!listing) return { why: `${folder} is not there` };
   for (const f of d.allFiles) {
     const st = await fs.stat(plexToLocal(f.path, pathMap)!);
     if (!st?.isFile) return { why: `${posixBasename(f.path)} is not on disk` };
     if (st.size !== f.bytes) return { why: `${posixBasename(f.path)} is not the size Plex gives` };
-    if (at.getTime() - st.mtimeMs < minAgeMs) return { why: `${posixBasename(f.path)} is too recent, it may still be downloading` };
+    const sign = unfinishedSign(f.path, st.mtimeMs, rule);
+    if (sign) return { why: sign };
   }
+  // Also what Plex does not list: a new episode coming in, or subtitles that would move along.
+  const unfinished = await unfinishedInFolder(fs, folder, rule);
+  if (unfinished) return { why: unfinished };
   const moves: FileMove[] = [];
   for (const m of d.moves) {
     const from = plexToLocal(m.from, pathMap)!;
@@ -218,6 +224,10 @@ async function prepare(d: SeasonDetail, fs: WriteFsSeam, pathMap: PathMapPair[],
       if (!st?.isFile) return { why: `${posixBasename(s.from)} disappeared while looking at it` };
       moves.push({ from: s.from, to: s.to, bytes: st.size });
     }
+  }
+  for (const f of d.allFiles) {
+    const holes = await holesIn(fs, plexToLocal(f.path, pathMap)!);
+    if (holes) return { why: holes };
   }
   try {
     return { steps: orderMoves(moves, new Set(listing.map((e) => `${folder}/${e.name}`))) };

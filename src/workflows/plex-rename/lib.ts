@@ -168,7 +168,13 @@ export interface ReadFsSeam {
   stat(path: string): Promise<FsStat | null>;
   readdir(path: string): Promise<FsDirEntry[] | null>;
   readFile(path: string): Promise<string | null>;
+  /** Read `count` blocks spread over the file and count the ones that hold only zeros. */
+  sampleBlocks(path: string, count: number): Promise<{ sampled: number; empty: number }>;
 }
+
+const SAMPLE_BYTES = 64 * 1024;
+/** Reads in flight at once: one at a time is slow over SMB. */
+const SAMPLE_CONCURRENCY = 8;
 
 function isEnoent(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as NodeJS.ErrnoException).code === 'ENOENT';
@@ -204,6 +210,33 @@ export const realReadFs: ReadFsSeam = {
       } catch (err) {
         if (isEnoent(err)) return null;
         throw err;
+      }
+    });
+  },
+  async sampleBlocks(path, count) {
+    return callService('fs', async () => {
+      const fh = await fsp.open(path, 'r');
+      try {
+        const { size } = await fh.stat();
+        // One block at a random place in each of `count` equal stretches. A small file is read whole.
+        const stretches = Math.max(1, Math.min(count, Math.ceil(size / SAMPLE_BYTES)));
+        const width = size / stretches;
+        const starts = Array.from({ length: stretches }, (_, i) => Math.floor(i * width + Math.random() * Math.max(0, width - SAMPLE_BYTES)));
+        let sampled = 0;
+        let empty = 0;
+        const worker = async () => {
+          const buf = Buffer.alloc(SAMPLE_BYTES);
+          for (let at = starts.pop(); at !== undefined; at = starts.pop()) {
+            const { bytesRead } = await fh.read(buf, 0, SAMPLE_BYTES, at);
+            if (bytesRead === 0) continue;
+            sampled++;
+            if (buf.subarray(0, bytesRead).every((b) => b === 0)) empty++;
+          }
+        };
+        await Promise.all(Array.from({ length: SAMPLE_CONCURRENCY }, worker));
+        return { sampled, empty };
+      } finally {
+        await fh.close();
       }
     });
   },

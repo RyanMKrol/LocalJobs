@@ -133,9 +133,8 @@ has 1.
 - **verify**: the only fs-touching read stage (via `callService('fs', ...)` through the injectable
   `ReadFsSeam`). Mount preflight per `PLEX_RENAME_PATH_MAP` pair; maps Plex-side → local paths;
   asserts BOTH sides' shares are mounted + healthy (cross-share consolidation moves are
-  legitimate — see the home-root rule below), source exists at exactly Plex's recorded size, mtime ≥
-  `PLEX_RENAME_MIN_AGE_DAYS` (default 7 — the still-downloading guard: downloads land directly in
-  library folders, so recency is the only in-flight signal), target absent (case-only excepted),
+  legitimate — see the home-root rule below), source exists at exactly Plex's recorded size, no sign
+  of a download still running (see "Files that are still downloading"), target absent (case-only excepted),
   sidecars enumerated from the REAL listing (`planSidecars`, movie folders also carry fixed-name
   assets; episodes never move release-folder assets into Season dirs), sidecar-target collisions,
   and the `.plexmatch` rules (source-tree hit → ineligible; identical target content → write op
@@ -153,7 +152,7 @@ has 1.
   forward; both sides identical: delete the source after hash equality; divergent or neither:
   fail loud, never guess); at most one Plex Butler DB backup per day before the day's first
   mutation (WARN-only: it protects the DB, not files). Then per item: re-check EVERYTHING at the
-  moment of truth (existence, exact size, mtime window, target absent, free space and volume
+  moment of truth (existence, exact size, no sign of a running download, target absent, free space and volume
   utilization for a copy, sidecar targets still clear). Any drift is a SOFT skip, recorded as a
   `skipped` row and recomputed next run. Then journal the full op list and execute mkdir →
   write-plexmatch → media move → sidecar moves → rmdir-if-empty, with write-ahead journaling per
@@ -183,6 +182,30 @@ plan and verify (which read it) then pruned theirs too: the show silently fell o
 the pipeline for that run. `runDiscover` now counts walk errors. If there are any it
 records everything it did read, prunes NOTHING, and throws naming the titles, so the
 run is retried and reported instead of planning from a partial picture of the library.
+
+## Files that are still downloading (`downloading.ts`, 2026-12)
+
+Downloads land straight in the library folders, some take days, and Plex lists them while they come
+in. **The size proves nothing:** the download app makes a file at its full size on the first day and
+fills it in, so it equals Plex's size all along. A file is left alone when any of these holds:
+
+1. It has a name download apps give unfinished files (`.!qB`, `.crdownload`, ...). The owner's
+   app did not add one in December 2026.
+2. It, or a subtitle or artwork file that would move with it, changed within
+   `PLEX_RENAME_MIN_AGE_DAYS` (7). A setting that is not a number means 7, never "off".
+3. Either is true of another file in the same release folder (the top folder below the library). A
+   season is one download, and taking a finished episode out makes the app fetch it again.
+   Folders with a `{tmdb-N}` style tag are the library's own, so this does not apply to them.
+4. It has holes. What has not come in yet reads back as zeros, which finished video never holds. 64 places
+   of 64 KB are read. This is the only sign of a download that stalled more than a week ago.
+
+`verify` checks 1 to 3, `apply` checks all four again just before the rename. `plex-episode-check` and
+`scripts/plex-rename-cleanup-leftovers.ts` use the same module (the script only 1 to 3). Tried on the
+real library on 2026-12-24: 12 of 219 files had holes, all changed in the three days before. Known
+limit: a download that stalled over a week ago with about 1% missing is found only half the time.
+
+`.<hash>.parts` files are not a sign. qBittorrent keeps one for every download with a file left out,
+finished or not: there were 59, some more than two years old.
 
 ## The naming engine (`naming.ts`) — pure, exhaustively table-tested
 
@@ -373,7 +396,7 @@ Verified against the live library (2026-08-18) — every file type present is ac
 | `.idx` + `.sub` | 32 + 32 | sidecar pairs; they ride along via the shared-stem rule, never re-interpreted |
 | `.plexmatch` | 637 | one per show, written by apply |
 | `.jpg` / `.nfo` | 27 | movie folders carry fixed-name assets (`poster.*`, `movie.nfo`, `theme.mp3`, …); anything else is left behind and reported |
-| `.parts` | 24 | in-flight downloads — correctly invisible to the engine (Plex doesn't index them) |
+| `.parts` | 24 | qBittorrent leftovers, kept for finished downloads too (see "Files that are still downloading"). Plex doesn't index them |
 | `.DS_Store` | 4 | Finder noise; the cleanup script treats a directory holding only these as empty |
 
 **THE ATTRIBUTION RULE (2026-08-18, learned the hard way).** A companion file may only

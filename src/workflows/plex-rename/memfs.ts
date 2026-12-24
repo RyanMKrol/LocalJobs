@@ -96,6 +96,10 @@ export function makeMemFs(initial: Record<string, string>, opts: MemFsOptions = 
     async readFile(path) {
       return files.get(resolveFile(path)) ?? null;
     },
+    // A file with a NUL in its content stands for a download with holes.
+    async sampleBlocks(path) {
+      return { sampled: 1, empty: files.get(resolveFile(path))?.includes('\0') ? 1 : 0 };
+    },
     async copyStreamHashed(src, dest) {
       oplog.push(`copy:${src}→${dest}`);
       const content = files.get(resolveFile(src));

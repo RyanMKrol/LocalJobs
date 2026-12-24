@@ -10,8 +10,8 @@ export default defineStage({
     'a REPORT-ONLY markdown, touching nothing. When enabled, it takes the verified-eligible items (up to the ' +
     'PLEX_RENAME_MAX_PER_DAY daily quota, default 30 media files, tracked on the job_usage meter, and the ' +
     'optional PLEX_RENAME_MAX_PER_RUN cap), checks that Plex is healthy, and re-checks every precondition at ' +
-    'the moment of truth (source present at the exact verified size, still older than the still-downloading ' +
-    'window, target absent, and for a copy enough free space on a volume that would not end up too full). ' +
+    'the moment of truth (source present at the exact verified size, still no recent change to it or to ' +
+    'anything downloaded with it, no empty stretches in the file, which mark an unfinished download, target absent, and for a copy enough free space on a volume that would not end up too full). ' +
     'A move within one share is a single atomic rename: the bytes are never rewritten, so there is nothing ' +
     'to verify. A move between shares, or a case-only rename, uses the copy -> checksum-verify -> ' +
     'delete-original procedure: stream-copy to a .plexrename-partial, SHA-256 verify the written copy ' +
