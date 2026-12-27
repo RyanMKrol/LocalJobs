@@ -186,22 +186,42 @@ function isOriginalMix(s: PlexStream): boolean {
 }
 
 /**
- * Pick the best audio candidate for a target language: exclude stoplisted
- * (commentary/description) tracks unless that would remove everything, then
- * prefer a track explicitly labelled "Original" (see `isOriginalMix`) over
- * channel count entirely, then highest channel count, then higher-quality codec
- * (see `codecRank`), tie-broken by lowest index. Returns null when no track in
- * that language exists.
+ * Whether a track is in a language. TMDB gives a bare code ("en"), but Plex passes
+ * on whatever the file says, which can carry a region ("en-US", "pt-BR"). Comparing
+ * the two directly found no English in a Jurassic Park file tagged en-US, so the
+ * film was switched to its next language, Spanish. Only the part before the dash
+ * is compared.
+ */
+function isInLanguage(s: PlexStream, lang: string): boolean {
+  return s.languageTag?.toLowerCase().split('-')[0] === lang.toLowerCase();
+}
+
+/**
+ * When a file has both a bare tag and a region tag for one language ("es" and
+ * "es-419"), keep the bare ones. With only region tags, keep them all.
+ */
+function preferBareTag(streams: PlexStream[], lang: string): PlexStream[] {
+  const bare = streams.filter((s) => s.languageTag?.toLowerCase() === lang.toLowerCase());
+  return bare.length > 0 ? bare : streams;
+}
+
+/**
+ * Pick the best audio candidate for a target language (see `isInLanguage`): exclude
+ * stoplisted (commentary/description) tracks unless that would remove everything,
+ * keep the bare language tag over a region tag (see `preferBareTag`), then prefer
+ * a track explicitly labelled "Original" (see `isOriginalMix`) over channel count
+ * entirely, then highest channel count, then higher-quality codec (see `codecRank`),
+ * tie-broken by lowest index. Returns null when no track in that language exists.
  *
  * A genuine tie after ALL of those tiebreaks is NOT flagged for manual review —
  * the owner explicitly wants every tie resolved automatically, so the sorted
  * top candidate (lowest index among the tied set) is simply taken as-is.
  */
 function pickAudioCandidate(streams: PlexStream[], targetLang: string): { choice: StreamChoice } | null {
-  const all = streams.filter((s) => s.streamType === 2 && s.languageTag === targetLang);
+  const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang));
   if (all.length === 0) return null;
   const filtered = all.filter((s) => !STOPLIST.test(s.title ?? '') && !STOPLIST.test(s.displayTitle ?? ''));
-  const pool = filtered.length > 0 ? filtered : all;
+  const pool = preferBareTag(filtered.length > 0 ? filtered : all, targetLang);
   const sorted = [...pool].sort(
     (a, b) =>
       (isOriginalMix(b) ? 1 : 0) - (isOriginalMix(a) ? 1 : 0) ||
@@ -223,7 +243,7 @@ function pickAudioCandidate(streams: PlexStream[], targetLang: string): { choice
  * report can flag it instead of silently picking a partial track.
  */
 function pickSubtitleCandidate(streams: PlexStream[]): { choice: StreamChoice; signsSongsOnly: boolean } | null {
-  const all = streams.filter((s) => s.streamType === 3 && s.languageTag === 'en');
+  const all = streams.filter((s) => s.streamType === 3 && isInLanguage(s, 'en'));
   if (all.length === 0) return null;
   const nonCommentary = all.filter((s) => !STOPLIST.test(s.title ?? '') && !STOPLIST.test(s.displayTitle ?? ''));
   const pool = nonCommentary.length > 0 ? nonCommentary : all;
@@ -231,7 +251,7 @@ function pickSubtitleCandidate(streams: PlexStream[]): { choice: StreamChoice; s
   const signsSongsOnly = fullDialogue.length === 0;
   const preferredPool = fullDialogue.length > 0 ? fullDialogue : pool;
   const nonForced = preferredPool.filter((s) => !s.forced);
-  const finalPool = nonForced.length > 0 ? nonForced : preferredPool;
+  const finalPool = preferBareTag(nonForced.length > 0 ? nonForced : preferredPool, 'en');
   const sorted = [...finalPool].sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0) || (a.index ?? 0) - (b.index ?? 0));
   const top = sorted[0];
   return { choice: { streamId: top.id, label: label(top), languageTag: top.languageTag, isExplicit: true }, signsSongsOnly };
