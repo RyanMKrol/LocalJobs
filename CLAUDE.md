@@ -153,7 +153,7 @@ system. Do not introduce Docker, external databases, message queues or cloud inf
 
 ### Shipped example workflows
 
-The repo ships 26 worked-example workflows under `src/workflows/`. Each one's full documentation
+The repo ships 27 worked-example workflows under `src/workflows/`. Each one's full documentation
 (stages, file paths, ledger conventions, credentials, schedule, invariants) lives in its own
 `CLAUDE.md` in its folder. This table is an index: one line each, and no more.
 
@@ -178,6 +178,7 @@ The repo ships 26 worked-example workflows under `src/workflows/`. Each one's fu
 | plex-episode-check | `plex-episode-check/` | Weekly: switches a show to the TMDB episode order its files follow, then finds seasons whose files are not the episodes Plex says they are; renaming those is report-only until `PLEX_EPISODE_CORRECT_ENABLED=1` |
 | plex-poster-backup | `plex-posters/` | Weekly poster archive on a NAS share, with an alert when a poster changed |
 | plex-poster-lock | `plex-poster-lock/` | Weekly lock of every poster not yet locked |
+| plex-collection-check | `plex-collection-check/` | Weekly: tells the owner, once each, about films that belong in one of their Plex collections and are not in it (read-only) |
 | mount-keeper | `mount-keeper/` | Hourly guard that keeps the NAS SMB shares mounted (no pushes) |
 | media-reviews | `media-reviews/` | Daily pull of the owner's reviews from the website's DynamoDB tables (read-only) |
 | vault-sync | `vault-sync/` | Daily copy of five workflows' markdown output into the second-brain vault; never deletes; writes `.sync-status.json` (per-source freshness) every run, and ends `partial` when a source newly failed |

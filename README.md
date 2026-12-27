@@ -89,7 +89,7 @@ files that are half rebuilt.
 
 ## What it currently runs
 
-Twenty-five workflows, all included in this repo as working examples.
+Twenty-seven workflows, all included in this repo as working examples.
 
 ### Looking after a Plex library
 
@@ -103,6 +103,7 @@ Twenty-five workflows, all included in this repo as working examples.
 | plex-space-saver | Reports where the disk space actually went, biggest first. |
 | plex-poster-backup | Keeps a copy of every poster your library shows, week by week, so chosen artwork can be put back, and tells you when any poster changed and why. |
 | plex-poster-lock | Locks the poster of anything new once a week, so Plex's metadata refresh can't swap it. |
+| plex-collection-check | Tells you once a week when a film in your library belongs in one of your collections and isn't in it. |
 | mount-keeper | Keeps the NAS shares mounted, because macOS drops them and everything else depends on them. |
 | missing-movies | Finds collections you own part of, and tells you which films are missing, once they are out to watch at home. |
 | missing-tv-seasons | Spots complete seasons of shows you follow that you haven't got yet, once they are out to watch at home. |
