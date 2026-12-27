@@ -248,6 +248,18 @@ ledger keys/detail per stage, a second run not re-processing an already-done fil
 episodes of the same show), and apply never re-touching an already-applied file even after evaluate
 re-flags it. `lib.test.ts` covers the pure `evaluatePart` tie-breaking logic directly.
 
+## Language tags can carry a region
+
+TMDB gives a bare code (`en`). Plex passes on the file's own tag, which can be `en-US` or
+`pt-BR`. `isInLanguage` in `lib.ts` compares only the part before the dash, for audio and for
+English subtitles. If a file has both a bare tag and a region tag for the language, the bare one
+wins (`preferBareTag`), after commentary tracks are excluded.
+
+Until 27 December 2026 the two were compared directly. The Jurassic Park file is tagged `en-US`,
+so the job found no English in it and switched it to Spanish, the next language TMDB lists. The
+file's real tracks are now a test in `lib.test.ts`. Files evaluated before the fix keep their old
+decision (see "Idempotency").
+
 ## Retained from validated exploration, don't simplify away
 
 The commentary/description stoplist and the "Signs & Songs"-only English subtitle classifier

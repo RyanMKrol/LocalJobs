@@ -7,7 +7,7 @@ import { languageDecisions } from './contracts.js';
 import { markWorkItem } from '../../db/store.js';
 import { registerService } from '../../core/services.js';
 import type { EvaluateDetail } from './types.js';
-import type { PlexPart } from './types.js';
+import type { PlexPart, PlexStream } from './types.js';
 
 test('evaluatePart resolves a genuine channel-count tie to change/skip, never a 3rd status', () => {
   const part: PlexPart = {
@@ -65,6 +65,79 @@ test('evaluatePart reports skip when the current selection already matches (no c
 
   assert.equal(entry.status, 'skip');
   assert.equal(entry.proposedAudio?.streamId, 41);
+});
+
+// ── Region tags: Plex may tag a track "en-US" where TMDB says "en" ──
+// The real audio tracks of the Jurassic Park file that was switched to Spanish on 21 December 2026.
+const JURASSIC_PARK_AUDIO: PlexStream[] = [
+  { id: 661855, streamType: 2, index: 1, languageTag: 'en-US', channels: 8, codec: 'truehd', title: 'BTM TrueHD Atmos 7.1', selected: true },
+  { id: 661856, streamType: 2, index: 2, languageTag: 'en-US', channels: 8, codec: 'dca', title: 'BTM DTS-HD Master 7.1' },
+  { id: 661858, streamType: 2, index: 4, languageTag: 'en-US', channels: 6, codec: 'ac3', title: 'BTM DD 5.1' },
+  { id: 661859, streamType: 2, index: 5, languageTag: 'es', channels: 6, codec: 'ac3', title: 'BTM DD 5.1' },
+];
+
+test('evaluatePart keeps the English audio of an English film whose tracks are tagged en-US', () => {
+  const entry = evaluatePart('56677', 'Jurassic Park I', undefined, { id: 128700, Stream: JURASSIC_PARK_AUDIO }, ['en', 'es']);
+
+  assert.equal(entry.resolvedLanguage, 'en');
+  assert.equal(entry.proposedAudio?.streamId, 661855);
+  assert.equal(entry.status, 'skip');
+  assert.equal(entry.proposedSubtitle, undefined);
+});
+
+test('evaluatePart matches a region tag in any language, whatever its case', () => {
+  const part: PlexPart = {
+    id: 5,
+    Stream: [
+      { id: 51, streamType: 2, index: 0, languageTag: 'en', channels: 6, codec: 'ac3', selected: true },
+      { id: 52, streamType: 2, index: 1, languageTag: 'pt-br', channels: 6, codec: 'ac3' },
+    ],
+  };
+
+  const entry = evaluatePart('1', 'A Brazilian Film', undefined, part, ['pt', 'en']);
+
+  assert.equal(entry.proposedAudio?.streamId, 52);
+});
+
+test('evaluatePart prefers an exact tag over a region tag, but never a commentary for it', () => {
+  const spanish: PlexPart = {
+    id: 6,
+    Stream: [
+      { id: 61, streamType: 2, index: 0, languageTag: 'es-419', channels: 8, codec: 'eac3' },
+      { id: 62, streamType: 2, index: 1, languageTag: 'es', channels: 6, codec: 'ac3' },
+    ],
+  };
+  assert.equal(evaluatePart('2', 'A Spanish Film', undefined, spanish, ['es']).proposedAudio?.streamId, 62);
+
+  const commentary: PlexPart = {
+    id: 7,
+    Stream: [
+      { id: 71, streamType: 2, index: 0, languageTag: 'en', channels: 2, codec: 'ac3', title: 'Commentary by the director' },
+      { id: 72, streamType: 2, index: 1, languageTag: 'en-GB', channels: 6, codec: 'ac3' },
+    ],
+  };
+  assert.equal(evaluatePart('3', 'A British Film', undefined, commentary, ['en']).proposedAudio?.streamId, 72);
+});
+
+test('evaluatePart finds English subtitles tagged en-US for a foreign film', () => {
+  const part: PlexPart = {
+    id: 8,
+    Stream: [
+      { id: 81, streamType: 2, index: 0, languageTag: 'ja', channels: 6, codec: 'ac3' },
+      { id: 82, streamType: 3, index: 1, languageTag: 'en-US', codec: 'srt', title: 'English' },
+      { id: 83, streamType: 3, index: 2, languageTag: 'fr', codec: 'srt', title: 'French' },
+    ],
+  };
+
+  const entry = evaluatePart('4', 'A Japanese Film', undefined, part, ['ja']);
+
+  assert.equal(entry.proposedSubtitle?.streamId, 82);
+});
+
+test('evaluatePart does not treat a different language that starts with the same letters as a match', () => {
+  const part: PlexPart = { id: 9, Stream: [{ id: 91, streamType: 2, index: 0, languageTag: 'enm', channels: 2, codec: 'ac3' }] };
+
+  assert.equal(evaluatePart('5', 'A Film', undefined, part, ['en']).proposedAudio, undefined);
 });
 
 test('the decisions check passes on an empty ledger', async () => {
