@@ -8,8 +8,8 @@ renames files/folders to the canonical Plex conventions — `Title (Year) {tmdb-
 plus a `.plexmatch` per show folder — using **Plex's own current matches as the source of truth**, so
 the library becomes deterministically re-discoverable from disk alone.
 
-As of December 2026 the workflow is switched off in the dashboard. The owner confirmed that is
-intended, so do not turn it back on, and do not report it as a fault.
+The owner paused the workflow on 2026-12-19, while the identity checks were built, and had it turned
+back on on 2026-12-27.
 
 ## Safety doctrine (the owner's hard requirements — never weaken these)
 
