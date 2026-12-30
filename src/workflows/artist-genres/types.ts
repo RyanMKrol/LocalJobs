@@ -12,8 +12,11 @@ export interface AlbumListen {
   /** Whether the poll has looked up the album's track list. */
   trackListKnown: boolean;
   plays: number;
-  /** The smallest edition's track count, from its track list. 0 until that has been looked up. */
+  /** The smallest edition's track count, from its track list, without its live tracks unless it is a live album.
+   *  0 until the list has been looked up. */
   totalTracks: number;
+  /** How many live tracks were left out of `totalTracks`. */
+  liveTracks: number;
   /** In-order runs through the album that covered enough of it: see `countAlbums` in select.ts. */
   fullListens: number;
   /** The most tracks any one in-order run covered. */

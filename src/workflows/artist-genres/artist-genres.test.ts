@@ -8,9 +8,9 @@ import { readJsonFile } from '../../engine/index.js';
 import type { AnkiClient, AnkiNote } from '../../services/anki-client.js';
 import type { runClaude } from '../../services/claude.js';
 import { renderNote, unescapeHtml } from './card.js';
-import { artistGenresConfig as cfg, noteType } from './config.js';
+import { artistGenresConfig as cfg, listenRules, noteType } from './config.js';
 import type { Store } from './contracts.js';
-import { artistsOf, baseTitle, countAlbums, progressLine, whyNot } from './select.js';
+import { artistsOf, baseTitle, countAlbums, isLiveTrack, progressLine, whyNot } from './select.js';
 import { findAlbums } from './stages/albums.js';
 import { findNewArtists } from './stages/artists.js';
 import { runCandidates } from './stages/candidates.js';
@@ -31,7 +31,8 @@ function album(name: string, totalTracks: number, tracks: number[], artists = [n
 /** Every track from 1 to n, `times` times over. */
 const through = (n: number, times: number) => Array.from({ length: times }, () => Array.from({ length: n }, (_, i) => i + 1)).flat();
 const RULES = { minFullListens: 5, minSingleTracks: 4 };
-const R = { minCoverage: 0.6, maxGapMs: 4 * 3_600_000, maxInterruptingPlays: 1, allowImmediateRepeat: true, minPlayedFraction: 0.5 };
+const R = { minCoverage: 0.6, maxGapMs: 4 * 3_600_000, maxInterruptingPlays: 1, allowImmediateRepeat: true, minPlayedFraction: 0.5,
+  liveTrack: listenRules().liveTrack, liveAlbumShare: 0.5 };
 const names = (n: number) => Array.from({ length: n }, (_, i) => `Track ${i + 1}`);
 /** What the poll would have saved for album `id`: its type and tracks, in order. */
 const details = (id: string, albumType: string, trackNames: string[], disc?: (i: number) => number): [string, SpotifyAlbum] =>
@@ -115,6 +116,51 @@ test('editions are one album, measured against the smallest; bonus tracks neithe
   assert.deepEqual([g.editions, g.totalTracks, g.fullListens, g.bestRun], [2, 10, 1, 6]);
   const other = countAlbums([...album('G', 10, [1], ['G'], { id: 'x', title: 'Gold' }), ...album('H', 10, [1], ['H'], { id: 'y', title: 'Gold' })], R);
   assert.equal(other.length, 2, 'the same title by another artist is another album');
+});
+
+test('a live rendition is told from a song with "live" in its title', () => {
+  const live = (name: string) => isLiveTrack(name, R.liveTrack);
+  for (const name of ['Song - Live', 'Song (Live)', 'Song - Live at Wembley', 'Song [Live from the Garage]', 'Song - Live / Remastered',
+    'Song (feat. Someone) [Live]', 'Song - Live 1975', 'Song (Live Version)', 'Song (Live, 2019)', 'Alive - Live', 'Song \u2013 live in Paris',
+    'Song - Live - 2011 Remaster', 'Animals (Live from LPR)', 'Home Free - Live']) assert.equal(live(name), true, name);
+  for (const name of ['Live Forever', 'Alive', 'Live and Let Die', 'I Live', 'Live', 'Live! from the Kitchen Table', 'Magic, Alive!', 'Song (Alive)',
+    'Long Live (Deluxe Version)', 'Rise (Live Your Life)', 'Song - Live Forever', 'Live - at Leeds', 'Live-in Lover', 'Song (Lively Mix)',
+    'All the Loved Ones (What Would We Do???)', 'Crooked Stick (feat. Alfred.)']) assert.equal(live(name), false, name);
+});
+
+/** Plays of these track names, in order. */
+const named = (id: string, trackNames: string[]) => album(id, trackNames.length, trackNames.map((_, i) => i + 1)).map((p, i) => ({ ...p, trackName: trackNames[i] }));
+
+test('an album with its live bonus tracks skipped is still a full listen', () => {
+  const d = [details('L', 'album', [...names(10), ...names(6).map((n) => `${n} - Live`)])];
+  const a = listen(named('L', names(6)), d);
+  assert.deepEqual([a.fullListens, a.totalTracks, a.liveTracks], [1, 10, 6], 'six of the ten that are not live, not of sixteen');
+  assert.equal(listen(named('L', names(5)), d).fullListens, 0, 'the 60% still applies');
+  assert.equal(progressLine(a), '1 full listen(s) in order; best run 6 of 10 tracks (6 live left out); 6 play(s)');
+});
+
+test('a live track in the middle of a run neither counts nor ends it', () => {
+  // The second live title loses its suffix to the edition words, so it must not pass for the studio track 1.
+  const list = [...names(3), 'Track 9 - Live', 'Track 1 - Live / Remastered', ...names(10).slice(3)];
+  const d = [details('L', 'album', list)];
+  const a = listen(named('L', list.slice(0, 8)), d);
+  assert.deepEqual([a.fullListens, a.bestRun, a.totalTracks], [1, 6, 10]);
+  assert.equal(listen(named('L', list.slice(0, 7)), d).bestRun, 5, 'the two live ones add nothing');
+});
+
+test('an album at least half live is a live album, and all its tracks count', () => {
+  const mostly = (live: number) => names(10).map((n, i) => (i < live ? `${n} (Live at Leeds)` : n));
+  for (const live of [10, 5]) {
+    const a = listen(named('L', mostly(live).slice(0, 6)), [details('L', 'album', mostly(live))]);
+    assert.deepEqual([a.fullListens, a.bestRun, a.totalTracks, a.liveTracks], [1, 6, 10, 0], `${live} of ten live`);
+  }
+  assert.equal(listen(named('L', mostly(4).slice(0, 6)), [details('L', 'album', mostly(4))]).totalTracks, 6, 'four of ten is not a live album');
+});
+
+test('the four-track minimum looks at the release as sold, live tracks included', () => {
+  const list = ['Track 1', 'Track 2', 'Track 3', 'Track 1 - Live', 'Track 2 - Live'];
+  const five = Array.from({ length: 5 }, () => named('L', list.slice(0, 3))).flat();
+  assert.equal(whyNot(listen(five, [details('L', 'single', list)]), RULES), null);
 });
 
 test('five full listens count, four do not; compilations, short singles and unknown track lists never do', () => {

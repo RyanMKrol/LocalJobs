@@ -13,7 +13,10 @@ const DASHED = new RegExp(`\\s+[-\u2013\u2014]\\s+[^-\u2013\u2014]*\\b(?:${EDITI
 /** An album or track title without its edition markings: "OK Computer (Collector's Edition)" is "ok computer". */
 export const baseTitle = (s: string): string => normaliseName(s.replace(BRACKETED, '').replace(DASHED, '')) || normaliseName(s);
 
-/** How a run through an album is judged. All four are in config.ts. */
+/** Whether a track name marks a live rendition ("Song - Live at Wembley"), going by `liveTrack` in config.ts. */
+export const isLiveTrack = (name: string, liveTrack: RegExp): boolean => liveTrack.test(name);
+
+/** How a run through an album is judged. All of it is in config.ts. */
 export interface ListenRules {
   /** A run is a full listen when it covers this share of the album's tracks. */
   minCoverage: number;
@@ -25,6 +28,10 @@ export interface ListenRules {
   allowImmediateRepeat: boolean;
   /** A track played for less than this share of its length was skipped: it does not count, and does not end the run. */
   minPlayedFraction: number;
+  /** Matches the name of a live rendition, which is left out of its album. */
+  liveTrack: RegExp;
+  /** An album with at least this share of live tracks is a live album: all its tracks count. */
+  liveAlbumShare: number;
 }
 
 interface Run { key: string; lastPos: number; lastAt: number; covered: Set<number>; outside: number }
@@ -39,7 +46,8 @@ interface Run { key: string; lastPos: number; lastAt: number; covered: Set<numbe
  * Editions of one record by the same artist (a deluxe, a remaster) are one album, measured against
  * the smallest edition's real track list (`details`, which the poll fetches once per album). A
  * track is matched by its id within its edition and by its name across editions. A bonus track
- * neither ends a run nor counts towards it. An album whose track list is not known yet gets no
+ * neither ends a run nor counts towards it, and nor does a live rendition, which is not part of the
+ * album's size either, unless the album is a live one. An album whose track list is not known yet gets no
  * full listens.
  */
 export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: Map<string, SpotifyAlbum> = new Map()): AlbumListen[] {
@@ -49,6 +57,9 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
 
   // Each album's positions: track name (without edition markings) to its place on the smallest edition.
   const positions = new Map<string, Map<string, number> | null>();
+  // How many live tracks were left out of each album, and the live albums, which have none left out.
+  const leftOut = new Map<string, number>();
+  const liveAlbums = new Set<string>();
   for (const [key, group] of groups) {
     const known = [...new Set(group.map((p) => p.albumId))].map((id) => details.get(id))
       .filter((d): d is SpotifyAlbum => !!d && d.tracks.length > 0);
@@ -57,12 +68,16 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
     // The list is in album order already; disc and number, when known, settle it for certain.
     const ordered = smallest.tracks.map((t, i) => ({ t, i }))
       .sort((a, b) => (a.t.disc ?? 0) - (b.t.disc ?? 0) || (a.t.number ?? a.i) - (b.t.number ?? b.i) || a.i - b.i);
+    const studio = ordered.filter(({ t }) => !isLiveTrack(t.name, rules.liveTrack));
+    const live = ordered.length - studio.length;
+    if (live >= rules.liveAlbumShare * ordered.length) liveAlbums.add(key);
+    else leftOut.set(key, live);
     const map = new Map<string, number>();
-    ordered.forEach(({ t }, pos) => { const name = baseTitle(t.name) || t.id; if (!map.has(name)) map.set(name, pos); });
+    (liveAlbums.has(key) ? ordered : studio).forEach(({ t }, pos) => { const name = baseTitle(t.name) || t.id; if (!map.has(name)) map.set(name, pos); });
     positions.set(key, map);
   }
-  const nameOf = (p: SpotifyPlay) =>
-    baseTitle(details.get(p.albumId)?.tracks.find((t) => t.id === p.trackId)?.name ?? p.trackName) || p.trackId;
+  const titleOf = (p: SpotifyPlay) => details.get(p.albumId)?.tracks.find((t) => t.id === p.trackId)?.name ?? p.trackName;
+  const nameOf = (p: SpotifyPlay) => baseTitle(titleOf(p)) || p.trackId;
 
   const full = new Map<string, number>();
   const best = new Map<string, number>();
@@ -88,9 +103,9 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
     if (!map) continue;
     let run = open.get(key);
     if (run && at - run.lastAt > rules.maxGapMs) { close(run); run = undefined; }
-    const pos = map.get(nameOf(p));
+    const pos = !liveAlbums.has(key) && isLiveTrack(titleOf(p), rules.liveTrack) ? undefined : map.get(nameOf(p));
     if (run) run.outside = 0;
-    if (pos === undefined || skipped) { if (run) run.lastAt = at; continue; } // a bonus track, or a skipped one
+    if (pos === undefined || skipped) { if (run) run.lastAt = at; continue; } // a bonus or live track, or a skipped one
     if (run && (pos > run.lastPos || (pos === run.lastPos && rules.allowImmediateRepeat))) {
       run.covered.add(pos);
       run.lastPos = pos;
@@ -113,6 +128,7 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
       trackListKnown: !!map,
       plays: group.length,
       totalTracks: map ? map.size : 0,
+      liveTracks: leftOut.get(key) ?? 0,
       fullListens: full.get(key) ?? 0,
       bestRun: best.get(key) ?? 0,
       lastPlayedAt: latest.playedAt,
@@ -123,7 +139,8 @@ export function countAlbums(plays: SpotifyPlay[], rules: ListenRules, details: M
 /** Why an album does not count, or null when it does. */
 export function whyNot(a: AlbumListen, r: AlbumRules): string | null {
   if (a.albumType === 'compilation') return 'a compilation';
-  if (a.trackListKnown && a.totalTracks < r.minSingleTracks) return `a release of ${a.totalTracks} track(s)`;
+  const released = a.totalTracks + a.liveTracks; // as sold: a short EP does not stop counting because of its live extras
+  if (a.trackListKnown && released < r.minSingleTracks) return `a release of ${released} track(s)`;
   if (!a.trackListKnown) return 'its track list has not been looked up yet';
   if (a.fullListens < r.minFullListens) return `${a.fullListens} full listen(s), needs ${r.minFullListens}`;
   return null;
@@ -132,7 +149,8 @@ export function whyNot(a: AlbumListen, r: AlbumRules): string | null {
 /** How far an album has got: "2 full listen(s) in order; best run 11 of 12 tracks". */
 export function progressLine(a: AlbumListen): string {
   if (!a.trackListKnown) return `${a.plays} play(s); track list not looked up yet`;
-  return `${a.fullListens} full listen(s) in order; best run ${a.bestRun} of ${a.totalTracks} tracks; ${a.plays} play(s)`;
+  return `${a.fullListens} full listen(s) in order; best run ${a.bestRun} of ${a.totalTracks} tracks` +
+    `${a.liveTracks > 0 ? ` (${a.liveTracks} live left out)` : ''}; ${a.plays} play(s)`;
 }
 
 export const monthLabel = (iso: string): string =>

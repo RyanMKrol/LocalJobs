@@ -47,9 +47,18 @@ gets a card once any one of their albums has been played start to finish five ti
   Deluxe, Expanded, Remastered or Anniversary are taken off (`baseTitle`) are merged. The album is
   measured against the smallest edition's tracks, matched by name. A bonus track in the middle of a
   run neither ends it nor counts towards it.
+- **Live renditions are left out.** The owner chose this on 30 December 2026: playing the whole album
+  and skipping its live extras is a full listen. Live tracks come off the album's track total, so the
+  60% is measured on the rest, and playing one neither counts nor ends the run, like a bonus track.
+  An album with at least half its tracks live (`liveAlbumShare`) is a live album, and all its tracks
+  count. Spotify has no live flag, so `liveTrack` in `config.ts` goes by the name: "Live" straight
+  after " - " or an opening bracket, followed by nothing, punctuation, a year or a word such as "at",
+  "from" or "version". "Live Forever", "Alive" and "Rise (Live Your Life)" are not matched. A
+  rendition labelled some other way ("Song (Acoustic Live)") is missed: add its form there.
 - **What is an album.** Any release with four or more tracks (`minSingleTracks`): Spotify's type
   `album`, or a `single` (Spotify files EPs as singles). Nothing under four tracks counts, whatever
-  its type, so a single song in a playlist never makes an album. Compilations never count, which
+  its type, so a single song in a playlist never makes an album. Live tracks do count towards these four:
+  an EP of three songs and two live extras is still a release of five. Compilations never count, which
   covers the greatest-hits releases Spotify files that way. A play from a playlist counts like any other: only the
   track matters.
 - **All history counts.** The log began on 21 December 2026, and the owner chose not to import

@@ -29,6 +29,16 @@ export const artistGenresConfig = {
   /** Spotify files EPs as singles: one with this many tracks counts as an album. Compilations never do. */
   minSingleTracks: 4,
 
+  /** What marks a live rendition in a track name (Spotify has no flag for it): "Live" straight after " - " or an
+   *  opening bracket, and then nothing more, punctuation, a year, or one of these words. "Live Forever", "Alive"
+   *  and "Rise (Live Your Life)" are songs, not renditions. */
+  liveTrack: new RegExp(
+    '(?:\\s[-\u2013\u2014]\\s+|[(\\[]\\s*)live!?(?=\\s*(?:$|[)\\]/,;:|&]|[-\u2013\u2014]\\s)|\\s+(?:[\'\u2019]?\\d|(?:' +
+    'at|from|in|on|and|version|edit|mix|take|session|sessions|recording|performance|acoustic|bonus|remaster|remastered|lounge|aid' +
+    ')\\b))', 'i'),
+  /** Live tracks are left out of an album, unless at least this share of it is live: then it is a live album and all count. */
+  liveAlbumShare: 0.5,
+
   model: process.env.ARTIST_GENRES_MODEL ?? 'claude-sonnet-5',
   /** Artists per Claude call. */
   batchSize: 20,
@@ -57,4 +67,6 @@ export const listenRules = () => ({
   maxInterruptingPlays: artistGenresConfig.maxInterruptingPlays,
   allowImmediateRepeat: artistGenresConfig.allowImmediateRepeat,
   minPlayedFraction: artistGenresConfig.minPlayedFraction,
+  liveTrack: artistGenresConfig.liveTrack,
+  liveAlbumShare: artistGenresConfig.liveAlbumShare,
 });
