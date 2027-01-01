@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- An 8-bit gear (the header's brand mark) with a play button cut out of it. -->
+  <path fill="#1c1610" d="M1 0h14v1h1v14h-1v1h-14v-1h-1v-14h1z"/>
+  <path fill="#ffc24d" d="M6 2h4v1h-4zM3 3h2v1h-2zM6 3h4v1h-4zM11 3h2v1h-2zM3 4h10v1h-10zM4 5h3v1h-3zM8 5h4v1h-4z"/>
+  <path fill="#e8a020" d="M2 6h5v1h-5zM9 6h5v1h-5zM2 7h5v1h-5zM10 7h4v1h-4zM2 8h5v1h-5zM10 8h4v1h-4zM2 9h5v1h-5zM9 9h5v1h-5zM4 10h3v1h-3zM8 10h4v1h-4zM3 11h10v1h-10zM3 12h2v1h-2zM6 12h4v1h-4zM11 12h2v1h-2zM6 13h4v1h-4z"/>
+</svg>

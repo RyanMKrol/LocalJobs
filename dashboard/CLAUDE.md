@@ -72,6 +72,9 @@ One theme, one font, and a light / dark / system switch.
 - All colours and fonts are `:root` custom properties in `app/globals.css`. The look is fixed: the
   "sunny 8-bit" palette and the Baloo 2 face, loaded once through `next/font/google` in
   `layout.tsx`. There is no theme or font picker.
+- The tab icon is an 8-bit gear with a play button cut out, in the theme's amber on charcoal. Next.js
+  picks it up by filename from `app/`: `icon.svg` (the master), `favicon.ico` (16, 32 and 48 px) and
+  `apple-icon.png` (180 px, square because iOS rounds the corners). Change all three together.
 - The header button (`ThemeControls` and `useMode` in `app/ui.tsx`) cycles Dark, Light, System and
   stores the choice as `localjobs.mode`. It sets `data-mode` on `<html>` to `light` or `dark`. In
   System, which is also the default, it follows the OS `prefers-color-scheme` live.
