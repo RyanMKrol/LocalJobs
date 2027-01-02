@@ -250,3 +250,84 @@ test('fetchAllLeaves dedups a second call sharing a cacheKey within the TTL', as
     assert.equal(count, 1, 'the underlying Plex GET was invoked only once across two calls');
   }
 });
+
+// TMDB has its own code for Cantonese, "cn". Files and Plex say "zh" (or, rarely, "yue").
+test('evaluatePart finds the Cantonese track of a film TMDB calls "cn"', () => {
+  // Police Story 2, as Plex lists it.
+  const part: PlexPart = {
+    id: 80120,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'fr', channels: 6, codec: 'ac3', title: 'French', default: true, selected: true },
+      { id: 2, streamType: 2, index: 2, languageTag: 'zh', channels: 2, codec: 'ac3', title: 'Cantonese' },
+    ],
+  };
+  const entry = evaluatePart('45796', 'Police Story 2', undefined, part, ['cn']);
+  assert.equal(entry.status, 'change');
+  assert.equal(entry.proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart picks the Cantonese track over a Mandarin one that is also tagged zh', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'zh', channels: 6, codec: 'dca', title: 'Mandarin DTS 5.1' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'zh', channels: 2, codec: 'aac', title: 'Cantonese Mono' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart prefers a track tagged yue to one tagged zh for a Cantonese film', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'zh', channels: 6, codec: 'dca' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'yue', channels: 2, codec: 'aac' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart still takes the only Chinese track of a Cantonese film, even when it is called Mandarin', () => {
+  const part: PlexPart = { id: 1, Stream: [{ id: 1, streamType: 2, index: 1, languageTag: 'zh', title: 'Mandarin' }] };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 1);
+});
+
+test('evaluatePart never picks a commentary: it goes on to the next language', () => {
+  // Jiro Dreams of Sushi. TMDB calls it English, and its only English track is the commentary.
+  const part: PlexPart = {
+    id: 113372,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'ja', channels: 6, codec: 'ac3' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', channels: 2, codec: 'aac', title: 'Commentary', selected: true },
+    ],
+  };
+  const entry = evaluatePart('61036', 'Jiro Dreams of Sushi', undefined, part, ['en', 'ja']);
+  assert.equal(entry.status, 'change');
+  assert.equal(entry.proposedAudio?.streamId, 1);
+});
+
+test('evaluatePart leaves a file alone when a commentary is the only track in the language', () => {
+  // Past Lives: the film itself is labelled "multiple languages".
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'mul', title: 'English, Korean', selected: true },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', title: 'Commentary with writer-director Celine Song' },
+    ],
+  };
+  const entry = evaluatePart('28429', 'Past Lives', undefined, part, ['en', 'ko']);
+  assert.equal(entry.status, 'skip');
+  assert.equal(entry.proposedAudio, undefined);
+});
+
+test('evaluatePart still takes a track called narration when it is the only one in the language', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'fr' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', title: 'English narration' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A documentary', undefined, part, ['en', 'fr']).proposedAudio?.streamId, 2);
+});

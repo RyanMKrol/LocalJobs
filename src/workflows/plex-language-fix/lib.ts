@@ -13,6 +13,16 @@ export { extractTmdbId };
 
 /** Titles that mark an alternate/special-purpose track we never want as "the" default. */
 const STOPLIST = /commentary|description|descriptive|narration/i;
+/**
+ * The ones on that list that are never the film itself. "Narration" is not among them: a
+ * documentary's only track can be called that.
+ */
+const NOT_THE_FILM = /commentary|description|descriptive/i;
+
+/** Whether a sound track is a commentary or an audio description. */
+export function isCommentary(s: PlexStream): boolean {
+  return NOT_THE_FILM.test(`${s.title ?? ''} ${s.displayTitle ?? ''}`);
+}
 
 /**
  * Matches a "Songs & Signs"-only English subtitle track — surveyed from the real
@@ -186,42 +196,71 @@ function isOriginalMix(s: PlexStream): boolean {
 }
 
 /**
+ * The codes a file can use for a language, the most exact one first. TMDB has its own
+ * code for Cantonese, "cn", which no file uses: they say "zh", or now and then "yue".
+ * Comparing the two directly made every Cantonese film look as if it had no Cantonese,
+ * so it kept whatever dub it was playing.
+ */
+function codesFor(lang: string): string[] {
+  const code = lang.toLowerCase();
+  return code === 'cn' ? ['yue', 'zh'] : [code];
+}
+
+/**
  * Whether a track is in a language. TMDB gives a bare code ("en"), but Plex passes
  * on whatever the file says, which can carry a region ("en-US", "pt-BR"). Comparing
  * the two directly found no English in a Jurassic Park file tagged en-US, so the
  * film was switched to its next language, Spanish. Only the part before the dash
  * is compared.
  */
-function isInLanguage(s: PlexStream, lang: string): boolean {
-  return s.languageTag?.toLowerCase().split('-')[0] === lang.toLowerCase();
+export function isInLanguage(s: PlexStream, lang: string): boolean {
+  const code = s.languageTag?.toLowerCase().split('-')[0];
+  return code !== undefined && codesFor(lang).includes(code);
 }
 
 /**
  * When a file has both a bare tag and a region tag for one language ("es" and
- * "es-419"), keep the bare ones. With only region tags, keep them all.
+ * "es-419"), keep the bare ones. With only region tags, keep them all. Of several codes
+ * for one language (see `codesFor`), the most exact one that is there wins.
  */
 function preferBareTag(streams: PlexStream[], lang: string): PlexStream[] {
-  const bare = streams.filter((s) => s.languageTag?.toLowerCase() === lang.toLowerCase());
-  return bare.length > 0 ? bare : streams;
+  for (const code of codesFor(lang)) {
+    const bare = streams.filter((s) => s.languageTag?.toLowerCase() === code);
+    if (bare.length > 0) return bare;
+  }
+  return streams;
 }
 
 /**
- * Pick the best audio candidate for a target language (see `isInLanguage`): exclude
- * stoplisted (commentary/description) tracks unless that would remove everything,
+ * "zh" covers Mandarin as well as Cantonese, and a Hong Kong film often has both. For a
+ * Cantonese film, leave out the tracks that say they are Mandarin, unless nothing is left.
+ */
+function withoutMandarin(streams: PlexStream[], lang: string): PlexStream[] {
+  if (lang.toLowerCase() !== 'cn') return streams;
+  const rest = streams.filter((s) => !/mandarin/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''}`));
+  return rest.length > 0 ? rest : streams;
+}
+
+/**
+ * Pick the best audio candidate for a target language (see `isInLanguage`): never a
+ * commentary or audio description (see `isCommentary`), avoid any other stoplisted track
+ * unless that would remove everything,
  * keep the bare language tag over a region tag (see `preferBareTag`), then prefer
  * a track explicitly labelled "Original" (see `isOriginalMix`) over channel count
  * entirely, then highest channel count, then higher-quality codec (see `codecRank`),
- * tie-broken by lowest index. Returns null when no track in that language exists.
+ * tie-broken by lowest index. Returns null when no track in that language exists, also
+ * when its only one is a commentary: the caller then tries the title's next language, and
+ * leaves the file alone when there is none. Taking the commentary put four films on it.
  *
  * A genuine tie after ALL of those tiebreaks is NOT flagged for manual review —
  * the owner explicitly wants every tie resolved automatically, so the sorted
  * top candidate (lowest index among the tied set) is simply taken as-is.
  */
 function pickAudioCandidate(streams: PlexStream[], targetLang: string): { choice: StreamChoice } | null {
-  const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang));
+  const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang) && !isCommentary(s));
   if (all.length === 0) return null;
   const filtered = all.filter((s) => !STOPLIST.test(s.title ?? '') && !STOPLIST.test(s.displayTitle ?? ''));
-  const pool = preferBareTag(filtered.length > 0 ? filtered : all, targetLang);
+  const pool = withoutMandarin(preferBareTag(filtered.length > 0 ? filtered : all, targetLang), targetLang);
   const sorted = [...pool].sort(
     (a, b) =>
       (isOriginalMix(b) ? 1 : 0) - (isOriginalMix(a) ? 1 : 0) ||

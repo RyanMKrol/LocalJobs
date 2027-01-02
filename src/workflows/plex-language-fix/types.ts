@@ -128,6 +128,16 @@ export interface EvaluateDetail {
   currentSubtitle: StreamChoice;
   proposedAudio?: StreamChoice;
   proposedSubtitle?: StreamChoice;
+  /** Set when no sound track is labelled with the title's original language. The owner was told. */
+  originalMissing?: OriginalMissing;
+}
+
+/** What a file has in place of its title's original language. Language codes, without a region. */
+export interface OriginalMissing {
+  original: string;
+  present: string[];
+  /** It also has a track with no language label, which could be the original. */
+  unlabelled: boolean;
 }
 
 /** A stream's id + label as applied (or as it was before applying) — enough for undo to revert it. */

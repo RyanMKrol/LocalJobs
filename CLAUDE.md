@@ -171,7 +171,7 @@ The repo ships 27 worked-example workflows under `src/workflows/`. Each one's fu
 | vercel-daily-redeploy | `vercel-daily-redeploy/` | Production deploys of the owner's `ryankrol.co.uk` and `PomoDiary` checkouts, every third day |
 | plex-space-saver | `plex-space-saver/` | Weekly report of where Plex disk space is going |
 | plex-library-guard | `plex-library-guard/` | Daily per-file snapshot diff; one urgent push if the library shrinks or a file disappears |
-| plex-language-fix | `plex-language-fix/` | Daily at 02:00: finds each title's original language and applies audio and subtitle defaults through Plex's API, once per file, with an undo log |
+| plex-language-fix | `plex-language-fix/` | Daily at 02:00: finds each title's original language and applies audio and subtitle defaults through Plex's API, once per file, with an undo log; a push names new files without their original language |
 | plex-profiles | `plex-profiles/` | Weekly markdown profile per Plex title, from the Plex API, no LLM |
 | overrides-audit | `overrides-audit/` | Weekly report of dashboard overrides that are two or more weeks old |
 | plex-rename | `plex-rename/` | Daily canonical renamer; report-only until `PLEX_RENAME_APPLY_ENABLED=1` |
