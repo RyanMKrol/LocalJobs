@@ -61,3 +61,13 @@ test('Cantonese, several languages and an unlabelled track are written out', () 
     'C: made in Korean, the file has English and a track with no language label',
   ]);
 });
+
+test('a commentary does not count as having the original language', () => {
+  const tracks = audio('fr', 'en');
+  tracks[1].title = 'Commentary';
+  assert.deepEqual(findOriginalMissing(tracks, 'en'), { original: 'en', present: ['fr'], unlabelled: false });
+});
+
+test('a track labelled "multiple languages" is not reported', () => {
+  assert.equal(findOriginalMissing(audio('mul'), 'ko'), null);
+});

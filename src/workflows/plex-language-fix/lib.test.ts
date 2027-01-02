@@ -292,3 +292,42 @@ test('evaluatePart still takes the only Chinese track of a Cantonese film, even 
   const part: PlexPart = { id: 1, Stream: [{ id: 1, streamType: 2, index: 1, languageTag: 'zh', title: 'Mandarin' }] };
   assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 1);
 });
+
+test('evaluatePart never picks a commentary: it goes on to the next language', () => {
+  // Jiro Dreams of Sushi. TMDB calls it English, and its only English track is the commentary.
+  const part: PlexPart = {
+    id: 113372,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'ja', channels: 6, codec: 'ac3' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', channels: 2, codec: 'aac', title: 'Commentary', selected: true },
+    ],
+  };
+  const entry = evaluatePart('61036', 'Jiro Dreams of Sushi', undefined, part, ['en', 'ja']);
+  assert.equal(entry.status, 'change');
+  assert.equal(entry.proposedAudio?.streamId, 1);
+});
+
+test('evaluatePart leaves a file alone when a commentary is the only track in the language', () => {
+  // Past Lives: the film itself is labelled "multiple languages".
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'mul', title: 'English, Korean', selected: true },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', title: 'Commentary with writer-director Celine Song' },
+    ],
+  };
+  const entry = evaluatePart('28429', 'Past Lives', undefined, part, ['en', 'ko']);
+  assert.equal(entry.status, 'skip');
+  assert.equal(entry.proposedAudio, undefined);
+});
+
+test('evaluatePart still takes a track called narration when it is the only one in the language', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'fr' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'en', title: 'English narration' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A documentary', undefined, part, ['en', 'fr']).proposedAudio?.streamId, 2);
+});

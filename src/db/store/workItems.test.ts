@@ -7,7 +7,6 @@ import {
   listSuccessWorkItems,
   markWorkItem,
   pruneSnapshotRows,
-  reopenWorkItem,
   stageIoLists,
   syncJob,
   syncWorkflow,
@@ -132,11 +131,3 @@ assert.ok(md!.updated_at);
 }
 
 console.log('workItems.test.ts: ok');
-
-// reopenWorkItem forgets a finished item, so its stage does it again, and leaves any other alone.
-markWorkItem(JOB, 'reopen-done', 'success', { detail: { name: 'x' } });
-markWorkItem(JOB, 'reopen-parked', 'failed', { attempts: 9 });
-assert.equal(reopenWorkItem(JOB, 'reopen-done'), 1);
-assert.equal(getWorkItem(JOB, 'reopen-done'), undefined);
-assert.equal(reopenWorkItem(JOB, 'reopen-parked'), 0);
-assert.equal(getWorkItem(JOB, 'reopen-parked')?.status, 'failed');

@@ -13,6 +13,16 @@ export { extractTmdbId };
 
 /** Titles that mark an alternate/special-purpose track we never want as "the" default. */
 const STOPLIST = /commentary|description|descriptive|narration/i;
+/**
+ * The ones on that list that are never the film itself. "Narration" is not among them: a
+ * documentary's only track can be called that.
+ */
+const NOT_THE_FILM = /commentary|description|descriptive/i;
+
+/** Whether a sound track is a commentary or an audio description. */
+export function isCommentary(s: PlexStream): boolean {
+  return NOT_THE_FILM.test(`${s.title ?? ''} ${s.displayTitle ?? ''}`);
+}
 
 /**
  * Matches a "Songs & Signs"-only English subtitle track — surveyed from the real
@@ -232,19 +242,22 @@ function withoutMandarin(streams: PlexStream[], lang: string): PlexStream[] {
 }
 
 /**
- * Pick the best audio candidate for a target language (see `isInLanguage`): exclude
- * stoplisted (commentary/description) tracks unless that would remove everything,
+ * Pick the best audio candidate for a target language (see `isInLanguage`): never a
+ * commentary or audio description (see `isCommentary`), avoid any other stoplisted track
+ * unless that would remove everything,
  * keep the bare language tag over a region tag (see `preferBareTag`), then prefer
  * a track explicitly labelled "Original" (see `isOriginalMix`) over channel count
  * entirely, then highest channel count, then higher-quality codec (see `codecRank`),
- * tie-broken by lowest index. Returns null when no track in that language exists.
+ * tie-broken by lowest index. Returns null when no track in that language exists, also
+ * when its only one is a commentary: the caller then tries the title's next language, and
+ * leaves the file alone when there is none. Taking the commentary put four films on it.
  *
  * A genuine tie after ALL of those tiebreaks is NOT flagged for manual review —
  * the owner explicitly wants every tie resolved automatically, so the sorted
  * top candidate (lowest index among the tied set) is simply taken as-is.
  */
 function pickAudioCandidate(streams: PlexStream[], targetLang: string): { choice: StreamChoice } | null {
-  const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang));
+  const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang) && !isCommentary(s));
   if (all.length === 0) return null;
   const filtered = all.filter((s) => !STOPLIST.test(s.title ?? '') && !STOPLIST.test(s.displayTitle ?? ''));
   const pool = withoutMandarin(preferBareTag(filtered.length > 0 ? filtered : all, targetLang), targetLang);

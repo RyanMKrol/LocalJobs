@@ -1,6 +1,6 @@
 // A file that does not have its title's original language: how it is recognised, and
 // what the owner is told about it. Pure, so that evaluate.ts only has to call it.
-import { isInLanguage } from './lib.js';
+import { isCommentary, isInLanguage } from './lib.js';
 import type { OriginalMissing, PlexStream } from './types.js';
 
 /**
@@ -13,8 +13,10 @@ import type { OriginalMissing, PlexStream } from './types.js';
 export function findOriginalMissing(streams: PlexStream[], originalLanguage: string | undefined): OriginalMissing | null {
   // TMDB writes "xx" for a title without speech.
   if (!originalLanguage || originalLanguage === 'xx') return null;
-  const audio = streams.filter((s) => s.streamType === 2);
+  const audio = streams.filter((s) => s.streamType === 2 && !isCommentary(s));
   if (audio.length === 0 || audio.some((s) => isInLanguage(s, originalLanguage))) return null;
+  // "mul": several languages in one track, which the original is surely one of.
+  if (audio.some((s) => s.languageTag === 'mul')) return null;
   const unlabelled = audio.some((s) => !s.languageTag);
   if (unlabelled && originalLanguage === 'en') return null;
   const present = [...new Set(audio.flatMap((s) => (s.languageTag ? [s.languageTag.toLowerCase().split('-')[0]] : [])))];
