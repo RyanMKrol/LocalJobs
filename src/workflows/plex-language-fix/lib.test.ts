@@ -250,3 +250,45 @@ test('fetchAllLeaves dedups a second call sharing a cacheKey within the TTL', as
     assert.equal(count, 1, 'the underlying Plex GET was invoked only once across two calls');
   }
 });
+
+// TMDB has its own code for Cantonese, "cn". Files and Plex say "zh" (or, rarely, "yue").
+test('evaluatePart finds the Cantonese track of a film TMDB calls "cn"', () => {
+  // Police Story 2, as Plex lists it.
+  const part: PlexPart = {
+    id: 80120,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'fr', channels: 6, codec: 'ac3', title: 'French', default: true, selected: true },
+      { id: 2, streamType: 2, index: 2, languageTag: 'zh', channels: 2, codec: 'ac3', title: 'Cantonese' },
+    ],
+  };
+  const entry = evaluatePart('45796', 'Police Story 2', undefined, part, ['cn']);
+  assert.equal(entry.status, 'change');
+  assert.equal(entry.proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart picks the Cantonese track over a Mandarin one that is also tagged zh', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'zh', channels: 6, codec: 'dca', title: 'Mandarin DTS 5.1' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'zh', channels: 2, codec: 'aac', title: 'Cantonese Mono' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart prefers a track tagged yue to one tagged zh for a Cantonese film', () => {
+  const part: PlexPart = {
+    id: 1,
+    Stream: [
+      { id: 1, streamType: 2, index: 1, languageTag: 'zh', channels: 6, codec: 'dca' },
+      { id: 2, streamType: 2, index: 2, languageTag: 'yue', channels: 2, codec: 'aac' },
+    ],
+  };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 2);
+});
+
+test('evaluatePart still takes the only Chinese track of a Cantonese film, even when it is called Mandarin', () => {
+  const part: PlexPart = { id: 1, Stream: [{ id: 1, streamType: 2, index: 1, languageTag: 'zh', title: 'Mandarin' }] };
+  assert.equal(evaluatePart('1', 'A Hong Kong film', undefined, part, ['cn']).proposedAudio?.streamId, 1);
+});

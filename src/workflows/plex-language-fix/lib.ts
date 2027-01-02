@@ -186,23 +186,49 @@ function isOriginalMix(s: PlexStream): boolean {
 }
 
 /**
+ * The codes a file can use for a language, the most exact one first. TMDB has its own
+ * code for Cantonese, "cn", which no file uses: they say "zh", or now and then "yue".
+ * Comparing the two directly made every Cantonese film look as if it had no Cantonese,
+ * so it kept whatever dub it was playing.
+ */
+function codesFor(lang: string): string[] {
+  const code = lang.toLowerCase();
+  return code === 'cn' ? ['yue', 'zh'] : [code];
+}
+
+/**
  * Whether a track is in a language. TMDB gives a bare code ("en"), but Plex passes
  * on whatever the file says, which can carry a region ("en-US", "pt-BR"). Comparing
  * the two directly found no English in a Jurassic Park file tagged en-US, so the
  * film was switched to its next language, Spanish. Only the part before the dash
  * is compared.
  */
-function isInLanguage(s: PlexStream, lang: string): boolean {
-  return s.languageTag?.toLowerCase().split('-')[0] === lang.toLowerCase();
+export function isInLanguage(s: PlexStream, lang: string): boolean {
+  const code = s.languageTag?.toLowerCase().split('-')[0];
+  return code !== undefined && codesFor(lang).includes(code);
 }
 
 /**
  * When a file has both a bare tag and a region tag for one language ("es" and
- * "es-419"), keep the bare ones. With only region tags, keep them all.
+ * "es-419"), keep the bare ones. With only region tags, keep them all. Of several codes
+ * for one language (see `codesFor`), the most exact one that is there wins.
  */
 function preferBareTag(streams: PlexStream[], lang: string): PlexStream[] {
-  const bare = streams.filter((s) => s.languageTag?.toLowerCase() === lang.toLowerCase());
-  return bare.length > 0 ? bare : streams;
+  for (const code of codesFor(lang)) {
+    const bare = streams.filter((s) => s.languageTag?.toLowerCase() === code);
+    if (bare.length > 0) return bare;
+  }
+  return streams;
+}
+
+/**
+ * "zh" covers Mandarin as well as Cantonese, and a Hong Kong film often has both. For a
+ * Cantonese film, leave out the tracks that say they are Mandarin, unless nothing is left.
+ */
+function withoutMandarin(streams: PlexStream[], lang: string): PlexStream[] {
+  if (lang.toLowerCase() !== 'cn') return streams;
+  const rest = streams.filter((s) => !/mandarin/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''}`));
+  return rest.length > 0 ? rest : streams;
 }
 
 /**
@@ -221,7 +247,7 @@ function pickAudioCandidate(streams: PlexStream[], targetLang: string): { choice
   const all = streams.filter((s) => s.streamType === 2 && isInLanguage(s, targetLang));
   if (all.length === 0) return null;
   const filtered = all.filter((s) => !STOPLIST.test(s.title ?? '') && !STOPLIST.test(s.displayTitle ?? ''));
-  const pool = preferBareTag(filtered.length > 0 ? filtered : all, targetLang);
+  const pool = withoutMandarin(preferBareTag(filtered.length > 0 ? filtered : all, targetLang), targetLang);
   const sorted = [...pool].sort(
     (a, b) =>
       (isOriginalMix(b) ? 1 : 0) - (isOriginalMix(a) ? 1 : 0) ||

@@ -1,7 +1,8 @@
-import type { JobContext } from '../../../core/types.js';
+import type { AnnouncingContext } from '../../../engine/index.js';
 import { isWorkItemDone, markWorkItem, nextItemAttempt } from '../../../db/store.js';
 import { evaluatePart, fetchItemDetail } from '../lib.js';
-import type { DiscoverDetail, EvaluateDetail, ResolveDetail } from '../types.js';
+import { describeMissing, findOriginalMissing, missingOriginalsMessage } from '../original-missing.js';
+import type { DiscoverDetail, EvaluateDetail, OriginalMissing, ResolveDetail } from '../types.js';
 import { ledgerSuccessRows } from './ledger.js';
 
 export const JOB_NAME = 'plex-language-evaluate';
@@ -21,8 +22,14 @@ export interface PlexFetchOverrides {
  * drift after that point (someone manually re-picks a track) is NOT re-detected
  * automatically; that is an accepted trade-off of "process once, forever" over
  * "re-scan fresh every run".
+ *
+ * Because one look is final, a file Plex has not read yet (no streams at all) gets no
+ * row and is looked at again on the next run.
+ *
+ * A file without its title's original language is logged as a warning and announced.
+ * Its row is written together with the announcement, so it is told about exactly once.
  */
-export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}): Promise<void> {
+export async function runEvaluate(ctx: AnnouncingContext, opts: PlexFetchOverrides = {}): Promise<void> {
   const doFetchItemDetail = opts.fetchItemDetail ?? fetchItemDetail;
 
   ctx.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -39,6 +46,8 @@ export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}
   let changes = 0;
   let skipped = 0;
   let failed = 0;
+  let unread = 0;
+  const missing: Array<{ itemKey: string; attempts: number; seasonEpisode?: string; detail: EvaluateDetail & { originalMissing: OriginalMissing } }> = [];
   for (let i = 0; i < todo.length; i++) {
     const { itemKey, detail } = todo[i];
     const d = detail as DiscoverDetail;
@@ -57,6 +66,11 @@ export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}
         ctx.log(`  ⚠ "${d.name}" — ${message} (attempt ${attempts}/${MAX_ATTEMPTS})`, 'warn');
         continue;
       }
+      if (!part.Stream?.length) {
+        unread++;
+        ctx.log(`  ⚠ "${d.name}" — Plex has not read this file's tracks yet; it is looked at again on the next run`, 'warn');
+        continue;
+      }
       const entry = evaluatePart(d.itemRatingKey, d.name, d.seasonEpisode, part, resolveInfo.candidateLanguages);
       if (entry.status === 'change') changes++;
       else skipped++;
@@ -68,7 +82,13 @@ export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}
         proposedAudio: entry.proposedAudio,
         proposedSubtitle: entry.proposedSubtitle,
       };
-      markWorkItem(JOB_NAME, itemKey, 'success', { attempts, detail: result });
+      const originalMissing = findOriginalMissing(part.Stream, resolveInfo.originalLanguage);
+      if (originalMissing) {
+        ctx.log(`  ⚠ "${d.name}" — original language missing: ${describeMissing(originalMissing)}`, 'warn');
+        missing.push({ itemKey, attempts, seasonEpisode: d.seasonEpisode, detail: { ...result, originalMissing } });
+      } else {
+        markWorkItem(JOB_NAME, itemKey, 'success', { attempts, detail: result });
+      }
       if ((i + 1) % 50 === 0) ctx.log(`  [${i + 1}/${todo.length}] evaluated…`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -79,8 +99,16 @@ export async function runEvaluate(ctx: JobContext, opts: PlexFetchOverrides = {}
     ctx.progress(Math.round(((i + 1) / Math.max(todo.length, 1)) * 100), `${i + 1}/${todo.length} evaluated`);
   }
 
+  if (missing.length > 0) {
+    const message = missingOriginalsMessage(missing.map((m) => ({ name: m.detail.name, seasonEpisode: m.seasonEpisode, missing: m.detail.originalMissing })));
+    ctx.announce({ ...message, tags: 'speaking_head' }, () => {
+      for (const { itemKey, attempts, detail } of missing) markWorkItem(JOB_NAME, itemKey, 'success', { attempts, detail });
+    });
+  }
+
   ctx.log('═══════════════ EVALUATE SUMMARY ═══════════════');
   ctx.log(`Evaluated ${changes + skipped}/${todo.length} file(s) — ${changes} change(s) proposed, ${skipped} skip(s), ${failed} failed.`);
+  ctx.log(`${missing.length} file(s) without their original language, ${unread} not read by Plex yet.`);
   ctx.log('══════════════════════════════════════════════');
   ctx.progress(100, `${changes} change(s), ${skipped} skip(s)`);
 

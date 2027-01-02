@@ -1,14 +1,27 @@
 // evaluate.ts tests — against a fake injected fetchItemDetail, never a real Plex server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JobContext } from '../../../core/types.js';
+import type { Announcement } from '../../../engine/index.js';
+import { announcingContext } from '../../../engine/testing/announce.js';
 import { getWorkItem, markWorkItem } from '../../../db/store.js';
-import type { DiscoverDetail, PlexMetadataItem, ResolveDetail } from '../types.js';
+import type { DiscoverDetail, PlexMetadataItem, PlexStream, ResolveDetail } from '../types.js';
 import { runEvaluate } from './evaluate.js';
 
-function fakeCtx(): JobContext {
-  return { log() {}, progress() {}, selectedRoots: () => null, rootAllowed: () => true };
+const fakeCtx = () => announcingContext();
+
+/** A context for one test's own files, so that other tests' rows stay out of it. */
+function scopedCtx(prefix: string, sent: Announcement[] = [], logs: string[] = [], opts: { fails?: boolean } = {}) {
+  return {
+    ...announcingContext(sent, opts),
+    rootAllowed: (root: string) => root.startsWith(prefix),
+    log: (message: string, level = 'info') => { logs.push(`${level}: ${message}`); },
+  };
 }
+
+/** What Plex answers for one file with these tracks. `undefined` is a file it has not read yet. */
+const plexItem = (ratingKey: string, Stream: PlexStream[] | undefined): PlexMetadataItem => ({
+  ratingKey, title: ratingKey, type: 'movie', Media: [{ id: 1, Part: [{ id: 1, Stream }] }],
+});
 
 function seed(itemKey: string, discover: DiscoverDetail, resolve: ResolveDetail) {
   markWorkItem('plex-language-discover', itemKey, 'success', { detail: discover });
@@ -102,4 +115,65 @@ test('a second run does not re-evaluate an already-evaluated file', async () => 
   await runEvaluate(fakeCtx(), { fetchItemDetail });
   assert.equal(callsByRatingKey.get('ev-m3'), 1, 'an already-evaluated file must never be re-fetched/re-evaluated');
   console.log('  ✓ a second evaluate run does not re-evaluate an already-evaluated file');
+});
+
+test('a file Plex has not read yet is left for the next run, not skipped for good', async () => {
+  seed(
+    'ev-new::part1',
+    { name: 'Hyouka — S01E04', itemRatingKey: 'ev-new', partId: 1, type: 'show', tmdbId: 4, seasonEpisode: 'S01E04' },
+    { name: 'Hyouka — S01E04', originalLanguage: 'ja', candidateLanguages: ['ja'] },
+  );
+  const sent: Announcement[] = [];
+  const logs: string[] = [];
+
+  await runEvaluate(scopedCtx('ev-new', sent, logs), { fetchItemDetail: async (k) => plexItem(k, undefined) });
+  assert.equal(getWorkItem('plex-language-evaluate', 'ev-new::part1'), undefined, 'no row: a row would mean it was dealt with');
+  assert.equal(sent.length, 0);
+  assert.ok(logs.some((l) => l.startsWith('warn:') && l.includes('Hyouka — S01E04') && l.includes('next run')), logs.join('\n'));
+
+  const tracks: PlexStream[] = [
+    { id: 1, streamType: 2, index: 1, languageTag: 'en', selected: true },
+    { id: 2, streamType: 2, index: 2, languageTag: 'ja' },
+  ];
+  await runEvaluate(scopedCtx('ev-new', sent), { fetchItemDetail: async (k) => plexItem(k, tracks) });
+  const detail = JSON.parse(getWorkItem('plex-language-evaluate', 'ev-new::part1')!.detail!);
+  assert.equal(detail.status, 'change');
+  assert.equal(detail.proposedAudio.streamId, 2);
+});
+
+test('files without their original language are logged and announced together, once', async () => {
+  for (const n of [1, 2]) {
+    seed(
+      `ev-dub${n}::part1`,
+      { name: `Tehran — S03E0${n}`, itemRatingKey: `ev-dub${n}`, partId: 1, type: 'show', tmdbId: 5, seasonEpisode: `S03E0${n}` },
+      // TMDB lists English among the spoken languages, so the English track is a match all the same.
+      { name: `Tehran — S03E0${n}`, originalLanguage: 'he', candidateLanguages: ['he', 'en'] },
+    );
+  }
+  const english: PlexStream[] = [{ id: 1, streamType: 2, index: 1, languageTag: 'en', selected: true }];
+  const sent: Announcement[] = [];
+  const logs: string[] = [];
+  const fetchItemDetail = async (k: string) => plexItem(k, english);
+
+  await runEvaluate(scopedCtx('ev-dub', sent, logs), { fetchItemDetail });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body, /^Tehran S03 \(2 episodes\): made in Hebrew, the files have English/);
+  assert.ok(logs.some((l) => l.startsWith('warn:') && l.includes('Tehran — S03E01') && l.includes('Hebrew')), logs.join('\n'));
+  const detail = JSON.parse(getWorkItem('plex-language-evaluate', 'ev-dub1::part1')!.detail!);
+  assert.equal(detail.status, 'skip');
+  assert.deepEqual(detail.originalMissing, { original: 'he', present: ['en'], unlabelled: false });
+
+  await runEvaluate(scopedCtx('ev-dub', sent), { fetchItemDetail });
+  assert.equal(sent.length, 1, 'a file is told about once');
+});
+
+test('a file is not marked done when its warning could not be saved', async () => {
+  seed(
+    'ev-unsaved::part1',
+    { name: 'Arco', itemRatingKey: 'ev-unsaved', partId: 1, type: 'movie', tmdbId: 6 },
+    { name: 'Arco', originalLanguage: 'fr', candidateLanguages: ['fr'] },
+  );
+  const fetchItemDetail = async (k: string) => plexItem(k, [{ id: 1, streamType: 2, index: 1, languageTag: 'en', selected: true }]);
+  await assert.rejects(runEvaluate(scopedCtx('ev-unsaved', [], [], { fails: true }), { fetchItemDetail }));
+  assert.equal(getWorkItem('plex-language-evaluate', 'ev-unsaved::part1'), undefined);
 });

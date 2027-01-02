@@ -745,6 +745,14 @@ export function unstickWorkItem(jobName: string, itemKey: string): number {
     .run(jobName, itemKey).changes;
 }
 
+/** "Reopen" a finished item: delete its `success` row, so its stage does it again on the
+ *  next run. For repair scripts, when a stage recorded a wrong answer for good. Returns
+ *  the number of rows removed (0 if it was not a success). */
+export function reopenWorkItem(jobName: string, itemKey: string): number {
+  return db.prepare("DELETE FROM work_items WHERE job_name = ? AND item_key = ? AND status = 'success'")
+    .run(jobName, itemKey).changes;
+}
+
 /**
  * "Ignore" a stuck item: permanently mark a failed ledger row as `ignored`
  * so it drops off the stuck list and is never reprocessed (genuinely bad data
