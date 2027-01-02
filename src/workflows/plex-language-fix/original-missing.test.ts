@@ -38,7 +38,7 @@ test('nothing is reported when TMDB names no language, when the film is silent, 
 test('the message for one film says what it was made in and what the file has', () => {
   const m = missingOriginalsMessage([{ name: 'Arco', missing: { original: 'fr', present: ['en'], unlabelled: false } }]);
   assert.equal(m.title, 'Original language missing: 1 title');
-  assert.equal(m.body, 'Arco: made in French, the file has English\n\nThe label can be wrong, so listen before replacing a file.');
+  assert.equal(m.body, 'Arco: made in French, the file has English\n\nThe label or the language from TMDB can be wrong, so listen before replacing a file.');
 });
 
 test('the episodes of one season are one line', () => {
@@ -70,4 +70,13 @@ test('a commentary does not count as having the original language', () => {
 
 test('a track labelled "multiple languages" is not reported', () => {
   assert.equal(findOriginalMissing(audio('mul'), 'ko'), null);
+});
+
+test('a track labelled "no linguistic content" is not reported', () => {
+  assert.equal(findOriginalMissing(audio('zxx'), 'en'), null);
+});
+
+test('a label that only says "unknown" counts as no label', () => {
+  assert.equal(findOriginalMissing(audio('unk'), 'en'), null);
+  assert.deepEqual(findOriginalMissing(audio('und'), 'ja'), { original: 'ja', present: [], unlabelled: true });
 });

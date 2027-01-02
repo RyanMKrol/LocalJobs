@@ -15,11 +15,14 @@ export function findOriginalMissing(streams: PlexStream[], originalLanguage: str
   if (!originalLanguage || originalLanguage === 'xx') return null;
   const audio = streams.filter((s) => s.streamType === 2 && !isCommentary(s));
   if (audio.length === 0 || audio.some((s) => isInLanguage(s, originalLanguage))) return null;
-  // "mul": several languages in one track, which the original is surely one of.
-  if (audio.some((s) => s.languageTag === 'mul')) return null;
-  const unlabelled = audio.some((s) => !s.languageTag);
+  const codes = audio.map((s) => s.languageTag?.toLowerCase().split('-')[0] ?? 'und');
+  // "mul" is several languages in one track, surely the original among them. "zxx" is a
+  // track without speech.
+  if (codes.includes('mul') || codes.includes('zxx')) return null;
+  const labels = codes.filter((c) => c !== 'und' && c !== 'unk');
+  const unlabelled = labels.length < codes.length;
   if (unlabelled && originalLanguage === 'en') return null;
-  const present = [...new Set(audio.flatMap((s) => (s.languageTag ? [s.languageTag.toLowerCase().split('-')[0]] : [])))];
+  const present = [...new Set(labels)];
   return { original: originalLanguage, present, unlabelled };
 }
 
@@ -69,6 +72,6 @@ export function missingOriginalsMessage(files: MissingFile[]): { title: string; 
   });
   return {
     title: `Original language missing: ${titles.size} title${titles.size === 1 ? '' : 's'}`,
-    body: [...body, '', 'The label can be wrong, so listen before replacing a file.'].join('\n'),
+    body: [...body, '', 'The label or the language from TMDB can be wrong, so listen before replacing a file.'].join('\n'),
   };
 }

@@ -85,7 +85,9 @@ evaluate and apply have one hour each. Every stage has 3 retries.
   `'change'` or `'skip'` (`FileStatus` in `types.ts`) — recording
   `detail: { name, status, currentAudio, currentSubtitle, proposedAudio?, proposedSubtitle? }`. The
   current selection is captured HERE (not re-fetched at apply time) so apply can record a real
-  before/after in its undo log without a second live fetch.
+  before/after in its undo log without a second live fetch. Two kinds of file are treated
+  differently: one Plex has not read yet, and one without its original language. See "What
+  evaluate does with a file it cannot settle".
 - **`plex-language-apply`** (MUTATING, `dependsOn: discover, evaluate`) reads every file evaluate
   flagged `status: 'change'` that this stage has not ALREADY applied and applies the proposed audio
   (and, when set, subtitle) selection via Plex's own official
@@ -97,7 +99,29 @@ evaluate and apply have one hour each. Every stage has 3 retries.
 **A third member from an earlier design, `plex-language-no-track-flag`, was deliberately removed
 (T452) with no replacement — don't re-add it without a fresh ask.** It used to flag files with NO audio
 track at all in their title's true original language (a probable wrong-release signal); the owner
-decided this signal wasn't worth keeping.
+decided this signal wasn't worth keeping. He asked for it again on 2 January 2027, as a warning
+in the log and a notification. That is part of evaluate now, not a stage of its own.
+
+## What evaluate does with a file it cannot settle
+
+**Plex has not read the file yet.** A new file can be in the library before Plex has listed its
+tracks (`part.Stream` is empty). Evaluate writes no row, logs a warning and looks again on the
+next run. It used to record a "skip", which is final: 202 files of the library were evaluated
+before they had any sound track, and those with a dub as the file's own default kept playing it.
+
+**The original language is not in the file.** `findOriginalMissing` (`original-missing.ts`)
+compares the sound tracks with TMDB's original language. The file is logged as a warning, its row
+gets `detail.originalMissing`, and the run announces all of them in one message: a line per film,
+and a line per season. The rows are written together with the message, so a file is told about
+once. This is apart from the change-or-skip decision: Tehran season 3 had only English, which TMDB
+lists among its spoken languages, so it was a match and still worth telling.
+
+It stays quiet when a track is labelled "several languages" or "no speech", and for an English
+title with an unlabelled track, which is nearly always the English one (1,163 files). So an
+unlabelled dub of an English title is not noticed. Commentaries do not count. Run over the whole
+library on 2 January 2027 it would have named 25 titles besides Pokémon and Yu-Gi-Oh!. Some
+are fine as they are, because TMDB's original language is not what the title is mostly in
+(The Bridge, Pachinko), which is why the message says to listen first.
 
 ## Idempotency: "process each file exactly once, ever" (T453; NOT a re-scan)
 
@@ -259,6 +283,25 @@ Until 27 December 2026 the two were compared directly. The Jurassic Park file is
 so the job found no English in it and switched it to Spanish, the next language TMDB lists. The
 file's real tracks are now a test in `lib.test.ts`. Files evaluated before the fix keep their old
 decision (see "Idempotency").
+
+## TMDB's code for Cantonese is `cn`
+
+Files and Plex say `zh`, or now and then `yue`. `codesFor` in `lib.ts` maps one to the other, most
+exact code first, and `withoutMandarin` leaves out a `zh` track that calls itself Mandarin when a
+Cantonese film has another one. Until January 2027 the two codes were compared directly, so no
+Cantonese film ever matched and each kept the dub it was playing (Police Story in French).
+
+## A commentary is never the film
+
+`pickAudioCandidate` never returns a commentary or an audio description (`isCommentary`), not even
+when it is the only track in the language: the title's next language is tried, and without one the
+file is left alone. It used to fall back to it. Jiro Dreams of Sushi is English according to TMDB
+and its only English track is the commentary, so the job chose that. "Narration" is only avoided,
+because a documentary's one track can be called that.
+
+Checked on 2 January 2027 by running the old and the new code over all 28,696 files: 15 differ,
+12 Cantonese films and three that no longer get a commentary. Files evaluated before then keep
+their old decision (see "Idempotency"); the one still playing the wrong language was set by hand.
 
 ## Retained from validated exploration, don't simplify away
 

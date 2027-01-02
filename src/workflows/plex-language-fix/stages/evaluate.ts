@@ -68,7 +68,7 @@ export async function runEvaluate(ctx: AnnouncingContext, opts: PlexFetchOverrid
       }
       if (!part.Stream?.length) {
         unread++;
-        ctx.log(`  ⚠ "${d.name}" — Plex has not read this file's tracks yet; it is looked at again on the next run`, 'warn');
+        ctx.log(`  ⚠ "${d.name}": Plex has not read this file's tracks yet; it is looked at again on the next run`, 'warn');
         continue;
       }
       const entry = evaluatePart(d.itemRatingKey, d.name, d.seasonEpisode, part, resolveInfo.candidateLanguages);
@@ -84,7 +84,7 @@ export async function runEvaluate(ctx: AnnouncingContext, opts: PlexFetchOverrid
       };
       const originalMissing = findOriginalMissing(part.Stream, resolveInfo.originalLanguage);
       if (originalMissing) {
-        ctx.log(`  ⚠ "${d.name}" — original language missing: ${describeMissing(originalMissing)}`, 'warn');
+        ctx.log(`  ⚠ "${d.name}" has no original language track: ${describeMissing(originalMissing)}`, 'warn');
         missing.push({ itemKey, attempts, seasonEpisode: d.seasonEpisode, detail: { ...result, originalMissing } });
       } else {
         markWorkItem(JOB_NAME, itemKey, 'success', { attempts, detail: result });

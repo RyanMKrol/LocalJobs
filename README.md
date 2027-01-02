@@ -98,7 +98,7 @@ Twenty-seven workflows, all included in this repo as working examples.
 | plex-rename | Renames every file to Plex's canonical convention, so the library can rebuild itself from disk if the database is ever lost. Leaves anything that may still be downloading alone. |
 | plex-episode-check | Checks once a week that every TV file is the episode Plex says it is. Switches a show to the episode order its files follow, and corrects the numbers where the proof is complete. |
 | plex-library-guard | Watches for silent data loss and sends one urgent alert if the library shrinks or a file disappears. |
-| plex-language-fix | Works out each title's real original language and sets the right audio and subtitle tracks. |
+| plex-language-fix | Works out each title's real original language and sets the right audio and subtitle tracks. Tells you when a new file doesn't have that language. |
 | plex-profiles | Writes a markdown profile for every film and show, with cast, ratings, and technical detail. |
 | plex-space-saver | Reports where the disk space actually went, biggest first. |
 | plex-poster-backup | Keeps a copy of every poster your library shows, week by week, so chosen artwork can be put back, and tells you when any poster changed and why. |
